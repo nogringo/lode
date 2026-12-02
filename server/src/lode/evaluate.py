@@ -1,0 +1,255 @@
+import logging
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from . import learned
+from .dataset import Dataset
+from .rankers import Scores, Signals, baselines
+
+log = logging.getLogger(__name__)
+
+DAY = 86400
+NEW_USER_ENGAGEMENTS = 5
+LEARNED_BATCH_ROWS = 1_000_000
+
+
+
+@dataclass(frozen=True)
+class Pool:
+    description: str
+    engaged_only: bool
+    # Each negative is scored when it was as old as the positive, so freshness tells them apart no more.
+    same_age: bool
+
+
+POOLS = {
+    "river": Pool("everything published in the window", False, False),
+    "engaged": Pool("items that someone else engaged with", True, False),
+    "river, same age": Pool("everything published, each scored at the age the engaged item had", False, True),
+    "engaged, same age": Pool("items someone else engaged with, each scored at the age the engaged item had", True, True),
+}
+
+
+@dataclass(frozen=True)
+class Settings:
+    test_days: float = 7
+    window_days: float = 3
+    negatives: int = 999
+    cases: int = 20_000
+    per_user: int = 20
+    seed: int = 0
+    fit_days: float = 7
+    fit_cases: int = 20_000
+    fit_negatives: int = 100
+
+
+@dataclass
+class Result:
+    ranks: pd.DataFrame
+    cases: pd.DataFrame
+    test_start: int
+
+
+def evaluate(ds: Dataset, settings: Settings) -> Result:
+    """Replays the last `test_days`: each engagement on fresh content becomes a case, where the
+    engaged item is hidden among `negatives` items published in the same window, drawn from each
+    pool, and every ranker scores them with only what was known before the engagement.
+    Learned rankers train on the `fit_days` before the test, with profiles frozen where those start."""
+    rng = np.random.default_rng(settings.seed)
+    end = int(ds.eng_ts.max()) + 1
+    test_start = end - 1 - int(settings.test_days * DAY)
+    fit_start = test_start - int(settings.fit_days * DAY)
+    window = int(settings.window_days * DAY)
+    signals = Signals(ds, test_start)
+    rankers = baselines(signals, rng)
+    # With vectors, every ranker sees only items that have one, so the content ranker is not judged on gaps.
+    eligible = ds.vector_index >= 0 if ds.vectors is not None else np.ones(ds.n_items, dtype=bool)
+    cases = make_cases(ds, test_start, end, window, settings.cases, settings.per_user, rng, eligible)
+    fit_rng = np.random.default_rng(settings.seed + 1)
+    fit_cases = make_cases(ds, fit_start, test_start, window, settings.fit_cases, settings.per_user, fit_rng, eligible)
+    engaged = engaged_by_user(ds, np.union1d(cases["user"], fit_cases["user"]))
+    everything, engaged_items = np.flatnonzero(eligible), np.unique(ds.eng_item)
+    engaged_items = engaged_items[eligible[engaged_items]]
+
+    def samplers_with(generator: np.random.Generator) -> dict[str, NegativeSampler]:
+        return {
+            name: NegativeSampler(
+                ds.item_created, engaged_items if p.engaged_only else everything, window, engaged, generator, p.same_age
+            )
+            for name, p in POOLS.items()
+        }
+
+    samplers = samplers_with(rng)
+    models = {}
+    if len(fit_cases):
+        fit_features = learned.Features(Signals(ds, fit_start))
+        x, y = learned.training_set(fit_features, fit_cases, samplers_with(fit_rng), settings.fit_negatives)
+        log.info("training on %d cases from %d users, %d rows", y.sum(), fit_cases["user"].nunique(), len(y))
+        models = learned.fit(x, y, settings.seed)
+    features = learned.Features(signals)
+    log.info("%d cases from %d users", len(cases), cases["user"].nunique())
+
+    rows, batch = [], _LearnedBatch(models)
+    for done, (user, group) in enumerate(cases.groupby("user", sort=False)):
+        scorers = [(r.name, r.for_user(user)) for r in rankers]
+        describe = features.for_user(user) if models else None
+        for case in group.itertuples():
+            for pool, sampler in samplers.items():
+                drawn = sampler.sample(user, case.item, case.t, settings.negatives)
+                if drawn is None:
+                    continue
+                candidates = np.concatenate([[case.item], drawn[0]])
+                times = np.concatenate([[case.t], drawn[1]])
+                for name, scorer in scorers:
+                    rows.append((case.Index, pool, name, _rank(scorer(candidates, times), rng)))
+                if describe:
+                    batch.add((case.Index, pool), describe(candidates, times))
+                    if batch.rows >= LEARNED_BATCH_ROWS:
+                        rows += batch.rank(rng)
+        if done and done % 500 == 0:
+            log.info("%d users scored", done)
+    rows += batch.rank(rng)
+
+    cases["followed"] = [
+        _followed(ds, u, a) for u, a in zip(cases["user"], ds.item_author[cases["item"].to_numpy()])
+    ]
+    cases["new_user"] = signals.train_engagements[cases["user"].to_numpy()] < NEW_USER_ENGAGEMENTS
+    authors = ds.item_author[cases["item"].to_numpy()]
+    cases["new_author"] = np.asarray(signals.affinity[cases["user"].to_numpy(), authors]).ravel() == 0
+    cases["first"] = signals.history.count_before(cases["item"].to_numpy(), cases["t"].to_numpy()) == 0
+    ranks = pd.DataFrame(rows, columns=["case", "pool", "ranker", "rank"])
+    return Result(ranks, cases, test_start)
+
+
+def make_cases(
+    ds: Dataset,
+    start: int,
+    end: int,
+    window: int,
+    count: int,
+    per_user: int,
+    rng: np.random.Generator,
+    eligible: np.ndarray,
+) -> pd.DataFrame:
+    """Engagements between start and end on items published in the window before them, at most `per_user` each."""
+    chosen = (ds.eng_ts >= start) & (ds.eng_ts < end)
+    users, items, ts = ds.eng_user[chosen], ds.eng_item[chosen], ds.eng_ts[chosen]
+    created = ds.item_created[items]
+    fresh = (created < ts) & (created >= ts - window) & eligible[items]
+    cases = pd.DataFrame({"user": users[fresh], "item": items[fresh], "t": ts[fresh]})
+    cases = cases.sample(frac=1, random_state=rng)
+    cases = cases[cases.groupby("user").cumcount() < per_user]
+    return cases.iloc[:count].reset_index(drop=True)
+
+
+def engaged_by_user(ds: Dataset, users: np.ndarray) -> dict[int, np.ndarray]:
+    wanted = np.isin(ds.eng_user, users)
+    return {user: np.asarray(items) for user, items in pd.Series(ds.eng_item[wanted]).groupby(ds.eng_user[wanted])}
+
+
+class NegativeSampler:
+    """Draws items of a pool that the user never engaged with, published in the window before t, or with
+    `same_age`, in the window before the positive was, each to be scored once it was as old as the positive."""
+
+    def __init__(
+        self,
+        item_created: np.ndarray,
+        pool: np.ndarray,
+        window: int,
+        engaged: dict[int, np.ndarray],
+        rng: np.random.Generator,
+        same_age: bool = False,
+    ):
+        self._item_created = item_created
+        self._order = pool[np.argsort(item_created[pool], kind="stable")]
+        self._created = item_created[self._order]
+        self._window = window
+        self._engaged = engaged
+        self._rng = rng
+        self._same_age = same_age
+
+    def sample(self, user: int, positive: int, t: int, k: int) -> tuple[np.ndarray, np.ndarray] | None:
+        """Returns the negatives and the time to score each one at, or None when the window is too thin."""
+        anchor = self._item_created[positive] if self._same_age else t
+        lo = np.searchsorted(self._created, anchor - self._window)
+        hi = np.searchsorted(self._created, anchor)
+        excluded = np.append(self._engaged.get(user, np.empty(0, np.int64)), positive)
+        if hi - lo < 2 * (k + len(excluded)):
+            return None
+        chosen = np.empty(0, dtype=np.int64)
+        while len(chosen) < k:
+            draw = self._order[self._rng.integers(lo, hi, size=2 * k)]
+            chosen = np.union1d(chosen, draw[~np.isin(draw, excluded)])
+        negatives = self._rng.choice(chosen, k, replace=False)
+        times = t - anchor + self._item_created[negatives] if self._same_age else np.full(k, t)
+        return negatives, times
+
+
+class _LearnedBatch:
+    """Candidates waiting for the learned models: trees cost little per row, but a lot per call."""
+
+    def __init__(self, models: dict):
+        self.models = models
+        self.keys, self.blocks, self.rows = [], [], 0
+
+    def add(self, key: tuple, block: np.ndarray) -> None:
+        self.keys.append(key)
+        self.blocks.append(block)
+        self.rows += len(block)
+
+    def rank(self, rng: np.random.Generator) -> list[tuple]:
+        if not self.blocks:
+            return []
+        x = np.concatenate(self.blocks)
+        bounds = np.cumsum([len(b) for b in self.blocks])[:-1]
+        ranked = []
+        for name, model in self.models.items():
+            for (case, pool), scores in zip(self.keys, np.split(model.decision_function(x), bounds)):
+                ranked.append((case, pool, f"learned ({name})", _rank(scores, rng)))
+        self.keys, self.blocks, self.rows = [], [], 0
+        return ranked
+
+
+def _rank(scores: Scores, rng: np.random.Generator) -> int:
+    """Rank of the first candidate, breaking exact ties at random."""
+    primary, secondary = scores if isinstance(scores, tuple) else (scores, None)
+    better = primary[1:] > primary[0]
+    tied = primary[1:] == primary[0]
+    if secondary is not None:
+        better |= tied & (secondary[1:] > secondary[0])
+        tied &= secondary[1:] == secondary[0]
+    return 1 + int(better.sum()) + int(rng.integers(0, tied.sum() + 1))
+
+
+def _followed(ds: Dataset, user: int, author: int) -> bool | None:
+    followed = ds.followed_by(user)
+    return None if len(followed) == 0 else bool((followed == author).any())
+
+
+SEGMENTS = {
+    "all": lambda c: np.ones(len(c), dtype=bool),
+    "followed author": lambda c: c["followed"].eq(True).to_numpy(),
+    "unfollowed author": lambda c: c["followed"].eq(False).to_numpy(),
+    "new author": lambda c: c["new_author"].to_numpy(),
+    "new users": lambda c: c["new_user"].to_numpy(),
+    "first engagement": lambda c: c["first"].to_numpy(),
+}
+
+
+def summary(result: Result, pool: str, hit_at: int) -> tuple[list[str], list[tuple], list[tuple]]:
+    """Returns headers, then hit-rate rows and mean-reciprocal-rank rows, one per ranker."""
+    rankers = list(pd.unique(result.ranks["ranker"]))
+    ranks = result.ranks[result.ranks["pool"] == pool].merge(result.cases, left_on="case", right_index=True)
+    headers, hits, mrr = ["ranker"], {r: [r] for r in rankers}, {r: [r] for r in rankers}
+    for segment, select in SEGMENTS.items():
+        part = ranks[select(ranks)]
+        headers.append(f"{segment} ({part['case'].nunique():,})")
+        by_ranker = part.groupby("ranker")["rank"]
+        hit_rate = by_ranker.apply(lambda r: (r <= hit_at).mean())
+        reciprocal = by_ranker.apply(lambda r: (1 / r).mean())
+        for r in rankers:
+            hits[r].append(f"{100 * hit_rate.get(r, float('nan')):.1f}%")
+            mrr[r].append(f"{reciprocal.get(r, float('nan')):.3f}")
+    return headers, [tuple(v) for v in hits.values()], [tuple(v) for v in mrr.values()]

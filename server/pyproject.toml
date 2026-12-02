@@ -1,0 +1,32 @@
+[project]
+name = "lode"
+version = "0.1.0"
+description = "Lode ranking server: Nostr ingestion and measurement"
+readme = "README.md"
+authors = [
+    { name = "Nogringo", email = "npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te@uid.ovh" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "coincurve>=21.0.0",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
+    "sentence-transformers>=6.3.0",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+lode = "lode.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
