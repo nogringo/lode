@@ -38,16 +38,25 @@ class Feed:
         self.language_codes = {lang: code for code, lang in enumerate(ds.languages or [])}
 
     def rank(
-        self, viewer: bytes, t: int, limit: int, skip: set[bytes], muted: set[bytes], languages: list[str] = ()
+        self,
+        viewer: bytes,
+        t: int,
+        limit: int,
+        skip: set[bytes],
+        muted: set[bytes],
+        languages: list[str] = (),
+        sensitive: bool = False,
     ) -> list[Ranked]:
         """The `limit` best items for the viewer at time t, leaving out `skip` (event ids) and `muted` (pubkeys).
-        `languages` are the device's, as ISO 639 codes."""
+        `languages` are the device's, as ISO 639 codes. `sensitive` lets content marked sensitive through even
+        for a viewer who never engaged with any."""
         user = self.people.get(viewer)
         blocked = np.array([self.people[m] for m in muted if m in self.people], dtype=np.int64)
         device = np.array([self.language_codes[l] for l in languages if l in self.language_codes], dtype=np.int64)
         signals = self.features.signals
         read = signals.read_languages(signals.language_share(user, device))
-        sources = self.candidates.for_user(user, t, np.random.default_rng(), blocked, read)
+        shows_sensitive = sensitive or signals.shows_sensitive(user)
+        sources = self.candidates.for_user(user, t, np.random.default_rng(), blocked, read, shows_sensitive)
         items = union(sources)
         if not len(items):
             return []

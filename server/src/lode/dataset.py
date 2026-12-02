@@ -61,9 +61,11 @@ PREPARE = [
 ]
 
 ITEMS = "SELECT p.person, it.created FROM eval_items it JOIN eval_people p USING (pubkey) ORDER BY it.item"
-ITEMS_WITH_LANGUAGES = """
-SELECT p.person, it.created, coalesce(l.lang, 'und') FROM eval_items it
-JOIN eval_people p USING (pubkey) LEFT JOIN languages l ON l.event_id = it.id
+ITEMS_WITH_TEXTS = """
+SELECT p.person, it.created, coalesce(t.lang, 'und'), coalesce(t.lookalike, false)::int, t.domain,
+       coalesce(t.sensitive, false)::int
+FROM eval_items it
+JOIN eval_people p USING (pubkey) LEFT JOIN texts t ON t.event_id = it.id
 ORDER BY it.item
 """
 ENGAGEMENTS = "SELECT p.person, e.item, e.ts FROM eval_engagements e JOIN eval_people p ON p.pubkey = e.actor"
@@ -124,6 +126,11 @@ class Dataset:
     # Codes into `languages`, which holds ISO 639 codes and `und`.
     item_lang: np.ndarray | None = None
     languages: list[str] | None = None
+    item_lookalike: np.ndarray | None = None
+    item_sensitive: np.ndarray | None = None
+    # Codes into `domains`, the hosts of each item's first link, or -1 without a link.
+    item_domain: np.ndarray | None = None
+    domains: list[str] | None = None
 
     @property
     def n_items(self) -> int:
@@ -141,10 +148,11 @@ def load(dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = F
         for statement in PREPARE:
             cur.execute(statement, params if "%(" in statement else None)
         n_people = cur.execute("SELECT count(*) FROM eval_people").fetchone()[0]
-        if cur.execute("SELECT to_regclass('languages')").fetchone()[0] is None:
+        if cur.execute("SELECT to_regclass('texts')").fetchone()[0] is None:
             items = _frame(cur, ITEMS, ["author", "created"])
         else:
-            items = _frame(cur, ITEMS_WITH_LANGUAGES, ["author", "created", "lang"], {"lang": "category"})
+            columns = ["author", "created", "lang", "lookalike", "domain", "sensitive"]
+            items = _frame(cur, ITEMS_WITH_TEXTS, columns, {"lang": "category", "domain": "category"})
         engagements = _frame(cur, ENGAGEMENTS, ["user", "item", "ts"])
         follows = _frame(cur, FOLLOWS, ["follower", "followed"])
         vector_index, vectors = _vectors(cur, len(items), recent_seconds)
@@ -249,4 +257,8 @@ def assemble(
         vectors=vectors,
         item_lang=items["lang"].cat.codes.to_numpy(np.int16) if "lang" in items else None,
         languages=list(items["lang"].cat.categories) if "lang" in items else None,
+        item_lookalike=items["lookalike"].to_numpy(bool) if "lookalike" in items else None,
+        item_sensitive=items["sensitive"].to_numpy(bool) if "sensitive" in items else None,
+        item_domain=items["domain"].cat.codes.to_numpy(np.int32) if "domain" in items else None,
+        domains=list(items["domain"].cat.categories) if "domain" in items else None,
     )

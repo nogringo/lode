@@ -12,7 +12,7 @@ uv run lode ingest --days 30  # live, plus a backfill of the last 30 days; Ctrl+
 uv run lode lists             # latest profile and lists of everyone who engaged, however old
 uv run lode stats             # what the collected data looks like
 uv run lode embed             # text embeddings of content, engaged items first
-uv run lode languages         # the language of each piece of content
+uv run lode texts             # the language, look-alike letters and first link of each piece of content
 uv run lode evaluate          # offline scores of every ranker
 uv run lode recall            # what the feed server's preselection would have found
 uv run lode serve             # the feed over HTTP, on localhost:8000
@@ -26,7 +26,11 @@ uv run pytest
 - `events`: every valid event of the configured kinds. Signatures are checked before storage. Replaceable and addressable events keep only their latest version (NIP-01). Content kinds are capped at `CONTENT_PER_AUTHOR_PER_DAY` (300) per author per UTC day: on 2026-12-02, 168 authors posted 94% of all top-level notes, as random strings and encrypted payloads, while the most active humans stayed under about 230. The cap is counted in memory, so a restart can let an author store up to another 300 for the same day.
 - `interactions`: one row per reaction, dislike, repost, zap, reply, comment, quote, highlight or report, with who did it and what it targets. Follow, mute and bookmark lists stay in `events` for now.
 - `embeddings`: one [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) vector (384 dimensions, half precision) per top-level content item, from its title, summary and text, with links shrunk to their domain. An Apple GPU embeds about 900 items a second; `lode embed` only embeds what has no vector yet.
-- `languages`: the language of each top-level content item, detected by fastText (fast-langdetect) on its text without links, Nostr references or custom emoji. Any kana makes it Japanese and any hangul Korean, since fastText reads a Japanese sentence holding a few English words as English. Too little text, such as an image alone or "gm", is `und`.
+- `texts`: what the text of each top-level content item says about it.
+  - `lang`: its language, detected by fastText (fast-langdetect) on its text without links, Nostr references or custom emoji. Any kana makes it Japanese and any hangul Korean, since fastText reads a Japanese sentence holding a few English words as English. Too little text, such as an image alone or "gm", is `und`.
+  - `lookalike`: whether a word mixes Latin letters with Greek, Cyrillic, Armenian, Cherokee or Coptic letters that look like them, as phishing does ("ᎩΟur Ꮪolana wallet").
+  - `sensitive`: whether it is marked sensitive: a content warning (NIP-36, or a NIP-32 `content-warning` label), an adult topic, the 🔞 sign, or media flagged `sensitive=true` as the Misskey bridge does.
+  - `domain`: the host of its first link. On 2026-12-02, one phishing campaign linking a single domain had posted 498,000 top-level notes from 2,001 keys, 16% of all content, each key staying under the daily cap.
 - `seen`: which relay delivered which event, to judge which relays are worth reading.
 
 ## Offline evaluation
@@ -39,13 +43,13 @@ uv run pytest
 - Results are split by segment. `new author` (an author the user never engaged with before the test week) and `first engagement` (an item nobody had engaged with yet) matter most for Lode: they measure discovery, where popularity knows nothing. `unfollowed author` measures whether a ranker finds content outside the follow graph. Expect `followed author` to favor the follows ranker, since people mostly engaged with what their current client showed them.
 - Profiles (who engaged with which authors, and how much) are learned before the test week. Follow lists are the latest known, which may postdate an engagement.
 
-Two learned rankers combine every signal instead of fusing them with fixed weights: a logistic regression, whose weights are logged, and gradient-boosted trees. They train on the week before the test week (`--fit-days`), with profiles frozen at its start, exactly as the test freezes them at its own start, so nothing from the test leaks in. Each training engagement sits beside 100 items drawn from both pools. `--fit-cases 0` skips them.
+Two learned rankers combine every signal instead of fusing them with fixed weights. Spam has no layer of its own: like anything else, it fails because the rankers learn what people engage with, and nobody engages with it. Three features let them tell it apart: how often items linking the same domain get engaged with, how old the author's key is, and look-alike letters. a logistic regression, whose weights are logged, and gradient-boosted trees. They train on the week before the test week (`--fit-days`), with profiles frozen at its start, exactly as the test freezes them at its own start, so nothing from the test leaks in. Each training engagement sits beside 100 items drawn from both pools. `--fit-cases 0` skips them.
 
 ## Feed server
 
 `lode serve` answers feed requests over HTTP. Every request is signed with [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md): the `Authorization` header carries a kind 27235 event whose `u` tag is the full request URL and whose `method` tag is the HTTP method, created within 60 seconds of the request. Requests with a body add a `payload` tag holding the body's SHA-256. Each signature is accepted once. Behind a proxy, `LODE_PUBLIC_URL` gives the base URL clients sign. The signer's pubkey is the viewer: a key generated silently on first launch works like any other.
 
-- `GET /feed?limit=10&lang=fr,en` returns the next items, best first: `{"events": [...], "profiles": {"<pubkey>": {...}}}`. Events are the signed Nostr events, so the app can check them; profiles are their authors' latest kind 0, when known. `lang` lists the device's languages: for a newcomer they decide which trending, fresh and random items are offered, and for anyone else they count as five engagements in those languages. An item never comes back once viewed, nor within 30 minutes of being served. Authors in the viewer's mute list (kind 10000) never appear, one author fills at most one slot per page, and no two texts on a page open with the same 24 characters, which breaks up bot families posting one template from many keys.
+- `GET /feed?limit=10&lang=fr,en&sensitive=false` returns the next items, best first: `{"events": [...], "profiles": {"<pubkey>": {...}}}`. Events are the signed Nostr events, so the app can check them; profiles are their authors' latest kind 0, when known. `lang` lists the device's languages: for a newcomer they decide which trending, fresh and random items are offered, and for anyone else they count as five engagements in those languages. Content marked sensitive only reaches viewers who have engaged with such content before, or who set `sensitive=true`. An item never comes back once viewed, nor within 30 minutes of being served. Authors in the viewer's mute list (kind 10000) never appear, one author fills at most one slot per page, and no two texts on a page open with the same 24 characters, which breaks up bot families posting one template from many keys.
 - `POST /views` with `{"views": [{"id": "<event id>", "at": <unix seconds>, "ms": <time on screen>}]}` records what the viewer saw and for how long, up to 500 views per request.
 - `GET /health` says whether a snapshot is loaded.
 

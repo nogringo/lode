@@ -139,12 +139,17 @@ def evaluate_retrieval(ds: Dataset, settings: Settings) -> pd.DataFrame:
         none = np.empty(0, np.int64)
         views = {"": (user, none), "newcomer": (None, none), "newcomer + language": (None, _main_language(signals, user))}
         served = {
-            name: (viewer, signals.read_languages(signals.language_share(viewer, device)), features.for_user(viewer, device))
+            name: (
+                viewer,
+                signals.read_languages(signals.language_share(viewer, device)),
+                signals.shows_sensitive(viewer),
+                features.for_user(viewer, device),
+            )
             for name, (viewer, device) in views.items()
         }
         for case in group.itertuples():
-            for name, (viewer, read, describe) in served.items():
-                sources = candidates.for_user(viewer, case.t, rng, languages=read)
+            for name, (viewer, read, sensitive, describe) in served.items():
+                sources = candidates.for_user(viewer, case.t, rng, languages=read, sensitive=sensitive)
                 pool = union(sources)
                 if name:
                     retrieved[name].append(case.item in pool)

@@ -50,7 +50,16 @@ class Signals:
         self.affinity.sum_duplicates()
         self.train_engagements = np.bincount(users, minlength=ds.n_people)
         self.taste = _normalize_rows(self.affinity.log1p())
-        self.author_mean = _author_mean(ds, train_end)
+        self.author_mean = _shrunk_mean(ds.item_author, ds.n_people, ds, train_end)
+        self.author_first_seen = np.full(ds.n_people, np.iinfo(np.int64).max)
+        np.minimum.at(self.author_first_seen, ds.item_author, ds.item_created)
+        sensitive = np.zeros(len(users), bool) if ds.item_sensitive is None else ds.item_sensitive[ds.eng_item[train]]
+        self.sensitive_engagements = np.bincount(users[sensitive], minlength=ds.n_people)
+        self.domain_mean = self.item_domain_group = None
+        if ds.item_domain is not None:
+            # Items without a link form one more group.
+            self.item_domain_group = np.where(ds.item_domain < 0, len(ds.domains), ds.item_domain)
+            self.domain_mean = _shrunk_mean(self.item_domain_group, len(ds.domains) + 1, ds, train_end)
         order = np.argsort(users, kind="stable")
         self._trained_users, self._trained_items = users[order], ds.eng_item[train][order]
         self.language_counts = None
@@ -60,6 +69,10 @@ class Signals:
             self.language_counts = sparse.csr_matrix((np.ones(len(users)), (users, languages)), shape=shape)
             self.language_counts.sum_duplicates()
             self.undetermined = ds.languages.index("und") if "und" in ds.languages else -1
+
+    def shows_sensitive(self, user: int | None) -> bool:
+        """Content marked sensitive is kept from anyone who has not engaged with such content yet."""
+        return user is not None and self.sensitive_engagements[user] > 0
 
     def language_share(self, user: int | None, device: np.ndarray = np.empty(0, np.int64)) -> np.ndarray | None:
         """Share of the user's engagements in each language, the device's languages counting as a few more."""
@@ -124,12 +137,15 @@ def _normalize_rows(m: sparse.csr_matrix) -> sparse.csr_matrix:
     return sparse.diags(1 / norms) @ m
 
 
-def _author_mean(ds: Dataset, train_end: int, prior_weight: float = 5) -> np.ndarray:
-    """Engagements an author's item usually gets, shrunk toward the global mean for authors with few items."""
+def _shrunk_mean(
+    groups: np.ndarray, n_groups: int, ds: Dataset, train_end: int, prior_weight: float = 5
+) -> np.ndarray:
+    """Engagements an item of each group (an author, a domain) usually gets, shrunk toward the global mean
+    for groups with few items."""
     trained_items = ds.item_created < train_end
-    item_counts = np.bincount(ds.item_author[trained_items], minlength=ds.n_people)
+    item_counts = np.bincount(groups[trained_items], minlength=n_groups)
     on_trained = (ds.eng_ts < train_end) & trained_items[ds.eng_item]
-    engagement_counts = np.bincount(ds.item_author[ds.eng_item[on_trained]], minlength=ds.n_people)
+    engagement_counts = np.bincount(groups[ds.eng_item[on_trained]], minlength=n_groups)
     global_mean = engagement_counts.sum() / max(item_counts.sum(), 1)
     return (engagement_counts + prior_weight * global_mean) / (item_counts + prior_weight)
 

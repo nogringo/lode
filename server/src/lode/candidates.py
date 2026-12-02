@@ -13,6 +13,9 @@ TRENDING = 300
 FRESH = 300
 EXPLORE = 200
 SOURCES = ["follows", "affinity", "co-engagement", "content", "trending", "fresh", "explore"]
+# With known languages, the sources that know nothing of the user give this share of their slots to items without
+# text, such as images, which every language can read; they would flood the rest, being far more numerous.
+WITHOUT_TEXT_SHARE = 1 / 3
 
 _CHUNK = 65536
 _EMPTY = np.empty(0, dtype=np.int64)
@@ -73,10 +76,12 @@ class Candidates:
         rng: np.random.Generator,
         muted: np.ndarray = _EMPTY,
         languages: np.ndarray | None = None,
+        sensitive: bool = True,
     ) -> dict[str, np.ndarray]:
         """Candidates per source, without the user's own items, what they engaged with before t, and muted authors.
         `user` is None for someone the data has never seen. With `languages`, the sources that know nothing
-        of the user keep to items in those languages, or in none."""
+        of the user keep to items in those languages, or in none. Without `sensitive`, content marked sensitive is
+        left out."""
         start = t - self.window
         sources = {}
         if user is not None:
@@ -88,18 +93,35 @@ class Candidates:
         lo, hi = np.searchsorted(self._created, [start, t])
         recent = self._by_created[lo:hi]
         if languages is not None and self.ds.item_lang is not None:
-            recent = recent[np.isin(self.ds.item_lang[recent], np.append(languages, self.signals.undetermined))]
-        if len(recent):
-            trending = self.signals.trending(recent, t)
-            top = _top(trending, TRENDING)
-            sources["trending"] = recent[top[trending[top] > 0]]
-            sources["fresh"] = recent[-FRESH:]
-            sources["explore"] = rng.choice(recent, min(EXPLORE, len(recent)), replace=False)
+            lang = self.ds.item_lang[recent]
+            shares = [(recent[np.isin(lang, languages)], 1 - WITHOUT_TEXT_SHARE)]
+            shares.append((recent[lang == self.signals.undetermined], WITHOUT_TEXT_SHARE))
+        else:
+            shares = [(recent, 1)]
+        shares = [(items, share) for items, share in shares if len(items)]
+        for name in ("trending", "fresh", "explore"):
+            sources[name] = _EMPTY
+        for items, share in shares:
+            share /= sum(s for _, s in shares)
+            trending = self.signals.trending(items, t)
+            top = _top(trending, round(TRENDING * share))
+            picked = {
+                "trending": items[top[trending[top] > 0]],
+                "fresh": items[len(items) - round(FRESH * share) :],
+                "explore": rng.choice(items, min(round(EXPLORE * share), len(items)), replace=False),
+            }
+            for name, found in picked.items():
+                sources[name] = np.concatenate([sources[name], found])
 
         blocked = muted if user is None else np.append(muted, user)
         engaged = _EMPTY if user is None else self._engaged.between(np.array([user]), 0, t)[0]
+        hidden = self.ds.item_sensitive if not sensitive and self.ds.item_sensitive is not None else None
         return {
-            name: items[~np.isin(self.ds.item_author[items], blocked) & ~np.isin(items, engaged)]
+            name: items[
+                ~np.isin(self.ds.item_author[items], blocked)
+                & ~np.isin(items, engaged)
+                & (True if hidden is None else ~hidden[items])
+            ]
             for name, items in sources.items()
         }
 

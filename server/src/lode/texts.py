@@ -12,20 +12,30 @@ MIN_SCORE = 0.5
 CHUNK = 20000
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS languages (
+CREATE TABLE IF NOT EXISTS texts (
     event_id bytea PRIMARY KEY,
-    lang text NOT NULL
+    lang text NOT NULL,
+    lookalike boolean NOT NULL,
+    domain text,
+    sensitive boolean NOT NULL
 );
 """
 
 PENDING = """
 FROM events e
 WHERE e.kind = ANY(%(content_kinds)s)
-  AND NOT EXISTS (SELECT 1 FROM languages l WHERE l.event_id = e.id)
+  AND NOT EXISTS (SELECT 1 FROM texts t WHERE t.event_id = e.id)
   AND NOT EXISTS (SELECT 1 FROM interactions i WHERE i.event_id = e.id AND i.type = 'reply')
 """
 
 _URL = re.compile(r"https?://\S+")
+_HOST = re.compile(r"https?://([^/\s?#:]+)")
+_WORD = re.compile(r"\w+")
+_LATIN = re.compile(r"[A-Za-z]")
+_ADULT_TOPICS = {"nsfw", "porn", "nude", "nudity", "lewd", "r18"}
+_SENSITIVE_TEXT = re.compile(r"#(nsfw|porn|nude|nudity|lewd|r18)\b|:nsfw:|🔞|sensitive=true", re.IGNORECASE)
+# Greek, Cyrillic, Armenian, Cherokee and Coptic letters that pass for Latin ones.
+_LOOKALIKE = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0530-\u058f\u13a0-\u13ff\u2c80-\u2cff\uab70-\uabbf]")
 _NOSTR_REFERENCE = re.compile(r"(nostr:)?(npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{6,}")
 _SHORTCODE = re.compile(r":[\w+-]+:")
 _SPACES = re.compile(r"\s+")
@@ -63,18 +73,45 @@ def detect(text: str) -> str:
     return best["lang"] if best["score"] >= MIN_SCORE else UNDETERMINED
 
 
+def has_lookalikes(text: str) -> bool:
+    """Whether a word mixes Latin letters with letters of another alphabet that look like them, as in "ᎩΟur"."""
+    return any(_LATIN.search(word) and _LOOKALIKE.search(word) for word in _WORD.findall(text))
+
+
+def is_sensitive(content: str, tags: list) -> bool:
+    """Marked sensitive by its author or their software: a content warning (NIP-36, or a NIP-32 label), an adult
+    topic, the 🔞 sign, or media flagged sensitive, as the Misskey bridge does."""
+    for tag in tags:
+        if tag and tag[0] == "content-warning":
+            return True
+        if len(tag) > 1 and (tag[0], tag[1]) == ("L", "content-warning"):
+            return True
+        if len(tag) > 1 and tag[0] == "t" and tag[1].lower() in _ADULT_TOPICS:
+            return True
+    return _SENSITIVE_TEXT.search(content) is not None
+
+
+def link_domain(content: str) -> str | None:
+    """The host of the first link, without `www.`."""
+    match = _HOST.search(content)
+    return match.group(1).lower().removeprefix("www.") if match else None
+
+
 def run(dsn: str, content_kinds: list[int]) -> None:
     params = {"content_kinds": content_kinds}
     with psycopg.connect(dsn, autocommit=True) as writer, psycopg.connect(dsn) as reader:
         writer.execute(SCHEMA)
         total = reader.execute(f"SELECT count(*) {PENDING}", params).fetchone()[0]
-        log.info("%d items without a language", total)
+        log.info("%d items to read", total)
         done, started = 0, time.monotonic()
         with reader.cursor(name="pending") as cur:
             cur.execute(f"SELECT e.id, e.content, e.tags {PENDING}", params)
             while rows := cur.fetchmany(CHUNK):
-                with writer.cursor() as out, out.copy("COPY languages (event_id, lang) FROM STDIN") as copy:
+                columns = "event_id, lang, lookalike, domain, sensitive"
+                with writer.cursor() as out, out.copy(f"COPY texts ({columns}) FROM STDIN") as copy:
                     for event_id, content, tags in rows:
-                        copy.write_row((event_id, detect(language_text(content, tags))))
+                        text = language_text(content, tags)
+                        read = (detect(text), has_lookalikes(text), link_domain(content), is_sensitive(content, tags))
+                        copy.write_row((event_id, *read))
                 done += len(rows)
-                log.info("%d/%d detected, %.0f per second", done, total, done / (time.monotonic() - started))
+                log.info("%d/%d read, %.0f per second", done, total, done / (time.monotonic() - started))

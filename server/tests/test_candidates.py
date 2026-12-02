@@ -98,3 +98,34 @@ def test_sources_that_know_nothing_of_the_user_keep_to_their_languages():
     preselect = Candidates(Signals(ds, train_end=5 * DAY), WINDOW)
     found = preselect.for_user(None, 10 * DAY, np.random.default_rng(0), languages=np.array([2]))
     assert sorted(found["fresh"].tolist()) == [0, 5]
+
+
+def test_items_without_text_cannot_crowd_out_the_viewers_language(monkeypatch):
+    monkeypatch.setattr(candidates, "FRESH", 3)
+    # Items 0 and 1 are French, items 2 to 11 have no text and are newer.
+    ds = Dataset(
+        n_people=2,
+        item_author=np.ones(12, np.int32),
+        item_created=(np.arange(12) * 3600 + 9 * DAY).astype(np.int64),
+        eng_user=np.array([0], np.int32),
+        eng_item=np.array([0], np.int32),
+        eng_ts=np.array([9 * DAY + 60], np.int64),
+        follows=sparse.csr_matrix((2, 2), dtype=bool),
+    )
+    ds.languages, ds.item_lang = ["fr", "und"], np.array([0, 0] + [1] * 10, np.int16)
+    preselect = Candidates(Signals(ds, train_end=DAY), WINDOW)
+    found = preselect.for_user(None, 10 * DAY, np.random.default_rng(0), languages=np.array([0]))
+    assert sorted(found["fresh"].tolist()) == [0, 1, 11]
+
+
+def test_sensitive_content_waits_until_the_viewer_engaged_with_some():
+    ds = world()
+    ds.item_sensitive = np.zeros(8, bool)
+    ds.item_sensitive[[0, 3]] = True
+    signals = Signals(ds, train_end=5 * DAY)
+    # Viewer 0 liked item 3, which is sensitive; nobody unknown has.
+    assert signals.shows_sensitive(0) and not signals.shows_sensitive(None)
+    preselect = Candidates(signals, WINDOW)
+    hidden = preselect.for_user(0, 10 * DAY, np.random.default_rng(0), sensitive=False)
+    shown = preselect.for_user(0, 10 * DAY, np.random.default_rng(0), sensitive=True)
+    assert hidden["follows"].tolist() == [] and shown["follows"].tolist() == [0]

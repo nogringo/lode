@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import nip98
 from .feed import Feed, Ranked
-from .languages import language_text
+from .texts import language_text
 from .nostr import is_hex64
 
 log = logging.getLogger(__name__)
@@ -173,6 +173,7 @@ def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | N
         request: Request,
         limit: Annotated[int, Query(ge=1, le=50)] = 10,
         lang: Annotated[str, Query(max_length=100, description="the device's languages, such as fr,en-US")] = "",
+        sensitive: Annotated[bool, Query(description="show content marked sensitive, as the viewer chose")] = False,
     ) -> dict:
         """The next items for the signer of the NIP-98 header, best first, with their authors' profiles."""
         viewer = await authenticate(request)
@@ -180,7 +181,7 @@ def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | N
         if feed is None:
             raise HTTPException(503, "the feed is still being built", headers={"Retry-After": "60"})
         languages = [tag.split("-")[0].strip().lower() for tag in lang.split(",") if tag.strip()]
-        return await run_in_threadpool(_serve, feed, store, viewer, limit, languages)
+        return await run_in_threadpool(_serve, feed, store, viewer, limit, languages, sensitive)
 
     @app.post("/views", status_code=204)
     async def post_views(request: Request, body: Views) -> Response:
@@ -195,8 +196,9 @@ def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | N
     return app
 
 
-def _serve(feed: Feed, store: Store, viewer: bytes, limit: int, languages: list[str]) -> dict:
-    ranked = feed.rank(viewer, int(time.time()), 3 * limit, store.skipped(viewer), store.muted(viewer), languages)
+def _serve(feed: Feed, store: Store, viewer: bytes, limit: int, languages: list[str], sensitive: bool = False) -> dict:
+    skipped, muted = store.skipped(viewer), store.muted(viewer)
+    ranked = feed.rank(viewer, int(time.time()), 3 * limit, skipped, muted, languages, sensitive)
     events = store.events([r.event_id for r in ranked])
     page, signatures = [], set()
     for r in ranked:

@@ -25,6 +25,9 @@ FEATURES = [
     "age",
     "author mean",
     "author followers",
+    "author age",
+    "domain mean",
+    "lookalike",
     "user engagements",
 ]
 
@@ -37,6 +40,7 @@ class Features:
         ds = signals.ds
         self._author_followers = np.log1p(np.bincount(ds.follows.indices, minlength=ds.n_people))
         self._author_mean = np.log(signals.author_mean)
+        self._domain_mean = None if signals.domain_mean is None else np.log(signals.domain_mean)
 
     def for_user(
         self, user: int | None, device: np.ndarray = np.empty(0, np.int64)
@@ -73,6 +77,9 @@ class Features:
                 "age": np.log1p(age_hours),
                 "author mean": self._author_mean[authors],
                 "author followers": self._author_followers[authors],
+                "author age": np.log1p(np.maximum(t - signals.author_first_seen[authors], 0) / 3600),
+                "domain mean": 0 if signals.domain_mean is None else self._domain_mean[signals.item_domain_group[items]],
+                "lookalike": 0 if ds.item_lookalike is None else ds.item_lookalike[items],
                 "user engagements": np.log1p(engagements),
             }
             x = np.empty((n, len(FEATURES)), dtype=np.float32)

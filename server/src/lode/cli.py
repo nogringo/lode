@@ -4,7 +4,7 @@ import logging
 
 import numpy as np
 
-from . import config, dataset, embed, ingest, languages, lists, stats
+from . import config, dataset, embed, ingest, lists, stats, texts
 from .evaluate import POOLS, Settings, evaluate, evaluate_retrieval, retrieval_summary, summary
 
 HIT_AT = 10
@@ -21,7 +21,7 @@ def main() -> None:
     )
     commands.add_parser("lists", help="fetch the latest profile and lists of everyone who engaged")
     commands.add_parser("stats", help="print what the collected data looks like")
-    commands.add_parser("languages", help="detect the language of content that has none yet")
+    commands.add_parser("texts", help="read the language, look-alike letters and link of content not read yet")
 
     embed_cmd = commands.add_parser("embed", help="embed the text of content that has no embedding yet")
     embed_cmd.add_argument("--batch-size", type=int, default=256, help="texts per model call")
@@ -59,8 +59,8 @@ def main() -> None:
         asyncio.run(lists.run(config.DATABASE_URL, config.LIST_RELAYS, config.LIST_KINDS))
     elif args.command == "embed":
         embed.run(config.DATABASE_URL, config.CONTENT_KINDS, args.batch_size, args.limit, args.engaged_only)
-    elif args.command == "languages":
-        languages.run(config.DATABASE_URL, config.CONTENT_KINDS)
+    elif args.command == "texts":
+        texts.run(config.DATABASE_URL, config.CONTENT_KINDS)
     elif args.command == "stats":
         stats.report(config.DATABASE_URL)
     elif args.command == "serve":
