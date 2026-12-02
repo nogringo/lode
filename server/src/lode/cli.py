@@ -5,7 +5,7 @@ import logging
 import numpy as np
 
 from . import config, dataset, embed, ingest, lists, stats
-from .evaluate import POOLS, Settings, evaluate, summary
+from .evaluate import POOLS, Settings, evaluate, evaluate_retrieval, retrieval_summary, summary
 
 HIT_AT = 10
 
@@ -27,17 +27,15 @@ def main() -> None:
     embed_cmd.add_argument("--limit", type=int, help="stop after this many items per phase")
     embed_cmd.add_argument("--engaged-only", action="store_true", help="only items someone engaged with")
 
-    defaults = Settings()
     eval_cmd = commands.add_parser("evaluate", help="replay the last days and score every ranker offline")
-    eval_cmd.add_argument("--test-days", type=float, default=defaults.test_days, help="days replayed as the test")
-    eval_cmd.add_argument("--window-days", type=float, default=defaults.window_days, help="age of the candidates")
-    eval_cmd.add_argument("--negatives", type=int, default=defaults.negatives, help="items hiding each positive")
-    eval_cmd.add_argument("--cases", type=int, default=defaults.cases, help="engagements to replay")
-    eval_cmd.add_argument("--per-user", type=int, default=defaults.per_user, help="cases per user at most")
-    eval_cmd.add_argument("--seed", type=int, default=defaults.seed)
-    eval_cmd.add_argument("--fit-days", type=float, default=defaults.fit_days, help="days before the test to learn from")
-    eval_cmd.add_argument("--fit-cases", type=int, default=defaults.fit_cases, help="engagements to learn from, 0 to skip")
-    eval_cmd.add_argument("--fit-negatives", type=int, default=defaults.fit_negatives, help="items beside each one")
+    _add_settings(eval_cmd, cases=Settings.cases)
+    recall_cmd = commands.add_parser("recall", help="replay the last days through the feed server's preselection")
+    _add_settings(recall_cmd, cases=2000)
+
+    serve_cmd = commands.add_parser("serve", help="serve the feed over HTTP")
+    serve_cmd.add_argument("--host", default="127.0.0.1")
+    serve_cmd.add_argument("--port", type=int, default=8000)
+    serve_cmd.add_argument("--refresh-minutes", type=float, default=15, help="how often to rebuild the snapshot")
 
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -62,25 +60,75 @@ def main() -> None:
         embed.run(config.DATABASE_URL, config.CONTENT_KINDS, args.batch_size, args.limit, args.engaged_only)
     elif args.command == "stats":
         stats.report(config.DATABASE_URL)
+    elif args.command == "serve":
+        _serve(args)
+    elif args.command == "recall":
+        settings = _settings(args)
+        ds = _load(settings)
+        cases = evaluate_retrieval(ds, settings)
+        headers, rows = retrieval_summary(cases)
+        stats.print_table("Engaged items each source preselects, and where the trees rank them among all candidates", headers, rows)
     else:
-        settings = Settings(
-            test_days=args.test_days,
-            window_days=args.window_days,
-            negatives=args.negatives,
-            cases=args.cases,
-            per_user=args.per_user,
-            seed=args.seed,
-            fit_days=args.fit_days,
-            fit_cases=args.fit_cases,
-            fit_negatives=args.fit_negatives,
-        )
-        fit_days = settings.fit_days if settings.fit_cases else 0
-        recent = int((settings.test_days + fit_days + settings.window_days) * 86400)
-        ds = dataset.load(config.DATABASE_URL, config.CONTENT_KINDS, recent)
-        logging.info("%d items, %d engagements, %d follow lists", ds.n_items, len(ds.eng_ts), np.count_nonzero(np.diff(ds.follows.indptr)))
+        settings = _settings(args)
+        ds = _load(settings)
         result = evaluate(ds, settings)
         for name, pool in POOLS.items():
             headers, hits, mrr = summary(result, name, HIT_AT)
             print(f"\n== Negatives: {pool.description} ==")
             stats.print_table(f"Hit rate: the engaged item in the top {HIT_AT} of {settings.negatives + 1:,}", headers, hits)
             stats.print_table("Mean reciprocal rank", headers, mrr)
+
+
+def _add_settings(command: argparse.ArgumentParser, cases: int) -> None:
+    defaults = Settings()
+    command.add_argument("--test-days", type=float, default=defaults.test_days, help="days replayed as the test")
+    command.add_argument("--window-days", type=float, default=defaults.window_days, help="age of the candidates")
+    command.add_argument("--negatives", type=int, default=defaults.negatives, help="items hiding each positive")
+    command.add_argument("--cases", type=int, default=cases, help="engagements to replay")
+    command.add_argument("--per-user", type=int, default=defaults.per_user, help="cases per user at most")
+    command.add_argument("--seed", type=int, default=defaults.seed)
+    command.add_argument("--fit-days", type=float, default=defaults.fit_days, help="days before the test to learn from")
+    command.add_argument("--fit-cases", type=int, default=defaults.fit_cases, help="engagements to learn from, 0 to skip")
+    command.add_argument("--fit-negatives", type=int, default=defaults.fit_negatives, help="items beside each one")
+
+
+def _settings(args: argparse.Namespace) -> Settings:
+    return Settings(
+        test_days=args.test_days,
+        window_days=args.window_days,
+        negatives=args.negatives,
+        cases=args.cases,
+        per_user=args.per_user,
+        seed=args.seed,
+        fit_days=args.fit_days,
+        fit_cases=args.fit_cases,
+        fit_negatives=args.fit_negatives,
+    )
+
+
+def _load(settings: Settings) -> dataset.Dataset:
+    fit_days = settings.fit_days if settings.fit_cases else 0
+    recent = int((settings.test_days + fit_days + settings.window_days) * 86400)
+    ds = dataset.load(config.DATABASE_URL, config.CONTENT_KINDS, recent)
+    follow_lists = np.count_nonzero(np.diff(ds.follows.indptr))
+    logging.info("%d items, %d engagements, %d follow lists", ds.n_items, len(ds.eng_ts), follow_lists)
+    return ds
+
+
+def _serve(args: argparse.Namespace) -> None:
+    import uvicorn
+    from psycopg_pool import ConnectionPool
+
+    from . import feed, server
+
+    pool = ConnectionPool(config.DATABASE_URL, min_size=1, max_size=10, kwargs={"autocommit": True})
+    app = server.create_app(
+        lambda: feed.build(config.DATABASE_URL, config.CONTENT_KINDS, Settings()),
+        server.Store(pool),
+        config.PUBLIC_URL,
+        args.refresh_minutes * 60,
+    )
+    try:
+        uvicorn.run(app, host=args.host, port=args.port)
+    finally:
+        pool.close()

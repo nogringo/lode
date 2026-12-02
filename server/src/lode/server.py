@@ -1,0 +1,196 @@
+import logging
+import threading
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from psycopg_pool import ConnectionPool
+from pydantic import BaseModel, Field, StringConstraints
+
+from . import nip98
+from .feed import Feed, Ranked
+from .nostr import is_hex64
+
+log = logging.getLogger(__name__)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS served (
+    viewer bytea NOT NULL,
+    event_id bytea NOT NULL,
+    served_at timestamptz NOT NULL DEFAULT now(),
+    position integer NOT NULL,
+    score real NOT NULL,
+    sources text[] NOT NULL,
+    PRIMARY KEY (viewer, event_id)
+);
+CREATE TABLE IF NOT EXISTS views (
+    viewer bytea NOT NULL,
+    event_id bytea NOT NULL,
+    viewed_at timestamptz NOT NULL,
+    dwell_ms integer NOT NULL,
+    received_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (viewer, event_id, viewed_at)
+);
+"""
+
+# An item served but never viewed, because the viewer stopped scrolling, may come back after this long.
+SERVED_COOLDOWN = "30 minutes"
+VIEWS_PER_REQUEST = 500
+VIEW_MAX_AGE = 7 * 86400
+
+SKIPPED = f"""
+SELECT event_id FROM views WHERE viewer = %(viewer)s
+UNION
+SELECT event_id FROM served WHERE viewer = %(viewer)s AND served_at > now() - interval '{SERVED_COOLDOWN}'
+"""
+EVENT_COLUMNS = "id, pubkey, created_at, kind, tags, content, sig"
+RECORD_SERVED = """
+INSERT INTO served (viewer, event_id, position, score, sources) VALUES (%s, %s, %s, %s, %s)
+ON CONFLICT (viewer, event_id) DO UPDATE SET
+    served_at = now(), position = excluded.position, score = excluded.score, sources = excluded.sources
+"""
+RECORD_VIEW = """
+INSERT INTO views (viewer, event_id, viewed_at, dwell_ms) VALUES (%s, %s, %s, %s)
+ON CONFLICT DO NOTHING
+"""
+
+
+class Store:
+    """What the feed server reads and writes in Postgres."""
+
+    def __init__(self, pool: ConnectionPool):
+        self.pool = pool
+        with pool.connection() as conn:
+            conn.execute(SCHEMA)
+
+    def skipped(self, viewer: bytes) -> set[bytes]:
+        """Items the viewer has seen, or was just served."""
+        with self.pool.connection() as conn:
+            return {row[0] for row in conn.execute(SKIPPED, {"viewer": viewer})}
+
+    def muted(self, viewer: bytes) -> set[bytes]:
+        """Pubkeys in the viewer's mute list (NIP-51, kind 10000)."""
+        with self.pool.connection() as conn:
+            row = conn.execute("SELECT tags FROM events WHERE replace_key = %s", (f"10000:{viewer.hex()}",)).fetchone()
+        tags = row[0] if row else []
+        return {bytes.fromhex(t[1]) for t in tags if len(t) > 1 and t[0] == "p" and is_hex64(t[1])}
+
+    def events(self, ids: list[bytes]) -> dict[bytes, dict]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(f"SELECT {EVENT_COLUMNS} FROM events WHERE id = ANY(%s)", (ids,)).fetchall()
+        return {row[0]: _event(row) for row in rows}
+
+    def profiles(self, pubkeys: set[str]) -> dict[str, dict]:
+        """The latest kind 0 of each pubkey that has one, by hex pubkey."""
+        keys = [f"0:{pubkey}" for pubkey in pubkeys]
+        with self.pool.connection() as conn:
+            rows = conn.execute(f"SELECT {EVENT_COLUMNS} FROM events WHERE replace_key = ANY(%s)", (keys,)).fetchall()
+        return {row[1].hex(): _event(row) for row in rows}
+
+    def record_served(self, viewer: bytes, ranked: list[Ranked]) -> None:
+        rows = [(viewer, r.event_id, position, r.score, list(r.sources)) for position, r in enumerate(ranked)]
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            cur.executemany(RECORD_SERVED, rows)
+
+    def record_views(self, viewer: bytes, views: list["View"]) -> None:
+        rows = [(viewer, bytes.fromhex(v.id), datetime.fromtimestamp(v.at, UTC), v.ms) for v in views]
+        with self.pool.connection() as conn, conn.cursor() as cur:
+            cur.executemany(RECORD_VIEW, rows)
+
+
+def _event(row: tuple) -> dict:
+    event_id, pubkey, created_at, kind, tags, content, sig = row
+    return {
+        "id": event_id.hex(),
+        "pubkey": pubkey.hex(),
+        "created_at": int(created_at.timestamp()),
+        "kind": kind,
+        "tags": tags,
+        "content": content,
+        "sig": sig.hex(),
+    }
+
+
+class View(BaseModel):
+    id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    at: int = Field(description="when the item appeared on screen, in Unix seconds")
+    ms: int = Field(ge=0, le=86_400_000, description="how long it stayed on screen, in milliseconds")
+
+
+class Views(BaseModel):
+    views: list[View] = Field(max_length=VIEWS_PER_REQUEST)
+
+
+def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | None, refresh_seconds: float) -> FastAPI:
+    """`public_url` is the address clients sign in NIP-98 `u` tags, when a proxy hides it from the server."""
+    guard = nip98.ReplayGuard()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.feed = None
+        stop = threading.Event()
+
+        def refresh() -> None:
+            while not stop.is_set():
+                try:
+                    app.state.feed = build_feed()
+                except Exception:
+                    log.exception("feed build failed, the previous snapshot stays")
+                stop.wait(refresh_seconds)
+
+        threading.Thread(target=refresh, name="feed-refresh", daemon=True).start()
+        yield
+        stop.set()
+
+    app = FastAPI(title="Lode feed", lifespan=lifespan)
+
+    async def authenticate(request: Request) -> bytes:
+        url = str(request.url)
+        if public_url:
+            url = public_url.rstrip("/") + request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        try:
+            event = nip98.verify(request.headers.get("authorization"), url, request.method, await request.body())
+        except nip98.Unauthorized as e:
+            raise HTTPException(401, str(e), headers={"WWW-Authenticate": "Nostr"}) from e
+        if not guard.first_use(event["sig"]):
+            raise HTTPException(401, "this authorization event was already used", headers={"WWW-Authenticate": "Nostr"})
+        return bytes.fromhex(event["pubkey"])
+
+    @app.get("/health")
+    def health() -> dict:
+        feed = app.state.feed
+        return {"ready": feed is not None, "built_at": feed.built_at if feed else None}
+
+    @app.get("/feed")
+    async def get_feed(request: Request, limit: Annotated[int, Query(ge=1, le=50)] = 10) -> dict:
+        """The next items for the signer of the NIP-98 header, best first, with their authors' profiles."""
+        viewer = await authenticate(request)
+        feed = app.state.feed
+        if feed is None:
+            raise HTTPException(503, "the feed is still being built", headers={"Retry-After": "60"})
+        return await run_in_threadpool(_serve, feed, store, viewer, limit)
+
+    @app.post("/views", status_code=204)
+    async def post_views(request: Request, body: Views) -> Response:
+        """Records which items the signer saw, and for how long."""
+        viewer = await authenticate(request)
+        now = time.time()
+        if any(not now - VIEW_MAX_AGE <= v.at <= now + nip98.MAX_AGE for v in body.views):
+            raise HTTPException(422, "a view's time must fall within the last 7 days")
+        await run_in_threadpool(store.record_views, viewer, body.views)
+        return Response(status_code=204)
+
+    return app
+
+
+def _serve(feed: Feed, store: Store, viewer: bytes, limit: int) -> dict:
+    ranked = feed.rank(viewer, int(time.time()), limit, store.skipped(viewer), store.muted(viewer))
+    events = store.events([r.event_id for r in ranked])
+    ranked = [r for r in ranked if r.event_id in events]
+    store.record_served(viewer, ranked)
+    notes = [events[r.event_id] for r in ranked]
+    return {"events": notes, "profiles": store.profiles({note["pubkey"] for note in notes})}

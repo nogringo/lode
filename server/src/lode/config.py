@@ -1,6 +1,8 @@
 import os
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://lode:lode@localhost:5432/lode")
+# The address clients sign in NIP-98 `u` tags, when the server runs behind a proxy.
+PUBLIC_URL = os.environ.get("LODE_PUBLIC_URL")
 
 RELAYS = [
     "wss://relay.primal.net",

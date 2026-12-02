@@ -1,5 +1,5 @@
 import io
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 import numpy as np
@@ -76,8 +76,12 @@ WITH needed AS (
     UNION
     SELECT item FROM eval_engagements
 )
-SELECT n.item, m.embedding FROM needed n JOIN eval_items it USING (item) JOIN embeddings m ON m.event_id = it.id
+SELECT n.item, it.created, m.embedding FROM needed n JOIN eval_items it USING (item) JOIN embeddings m ON m.event_id = it.id
 """
+# Sorted by publication, so the vectors of any time window are one contiguous slice.
+VECTOR_COPY = "COPY (SELECT item, embedding FROM eval_vectors ORDER BY created, item) TO STDOUT WITH (FORMAT binary)"
+ITEM_IDS = "COPY (SELECT id FROM eval_items ORDER BY item) TO STDOUT WITH (FORMAT binary)"
+PEOPLE = "COPY (SELECT pubkey FROM eval_people ORDER BY person) TO STDOUT WITH (FORMAT binary)"
 
 _COPY_SIGNATURE = b"PGCOPY\n\xff\r\n\x00"
 _COPY_HEADER = 19
@@ -93,6 +97,8 @@ _VECTOR_ROW = np.dtype(
         ("vector", ">f2", (EMBEDDING_DIMENSIONS,)),
     ]
 )
+# Event ids and pubkeys are all 32 bytes. Kept as uint8 rows: numpy byte strings drop trailing zero bytes.
+_KEY_ROW = np.dtype([("fields", ">i2"), ("size", ">i4"), ("key", "u1", (32,))])
 
 
 @dataclass
@@ -108,6 +114,8 @@ class Dataset:
     follows: sparse.csr_matrix
     vector_index: np.ndarray | None = None
     vectors: np.ndarray | None = None
+    item_ids: np.ndarray | None = None
+    people: np.ndarray | None = None
 
     @property
     def n_items(self) -> int:
@@ -117,7 +125,8 @@ class Dataset:
         return self.follows.indices[self.follows.indptr[user] : self.follows.indptr[user + 1]]
 
 
-def load(dsn: str, content_kinds: list[int], recent_seconds: int) -> Dataset:
+def load(dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = False) -> Dataset:
+    """With `keys`, also returns each item's event id and each person's pubkey, as rows of 32 bytes."""
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         params = {"content_kinds": content_kinds, "positive": POSITIVE}
@@ -128,7 +137,10 @@ def load(dsn: str, content_kinds: list[int], recent_seconds: int) -> Dataset:
         engagements = _frame(cur, ENGAGEMENTS, ["user", "item", "ts"])
         follows = _frame(cur, FOLLOWS, ["follower", "followed"])
         vector_index, vectors = _vectors(cur, len(items), recent_seconds)
-    return assemble(n_people, items, engagements, follows, vector_index, vectors)
+        item_ids, people = (_keys(cur, ITEM_IDS), _keys(cur, PEOPLE)) if keys else (None, None)
+    ds = assemble(n_people, items, engagements, follows, vector_index, vectors)
+    ds.item_ids, ds.people = item_ids, people
+    return ds
 
 
 def _vectors(cur: psycopg.Cursor, n_items: int, recent: int) -> tuple[np.ndarray | None, np.ndarray | None]:
@@ -137,15 +149,41 @@ def _vectors(cur: psycopg.Cursor, n_items: int, recent: int) -> tuple[np.ndarray
         return None, None
     cur.execute(VECTORS, {"recent": recent})
     count = cur.execute("SELECT count(*) FROM eval_vectors").fetchone()[0]
-    with cur.copy("COPY (SELECT item, embedding FROM eval_vectors) TO STDOUT WITH (FORMAT binary)") as copy:
+    with cur.copy(VECTOR_COPY) as copy:
         return read_vector_copy(copy, n_items, count)
 
 
+def _keys(cur: psycopg.Cursor, query: str) -> np.ndarray:
+    with cur.copy(query) as copy:
+        return read_key_copy(copy)
+
+
 def read_vector_copy(blocks: Iterable[bytes], n_items: int, count: int) -> tuple[np.ndarray, np.ndarray]:
-    """Parses a binary COPY of (item bigint, vector halfvec) rows, however the stream is cut into blocks."""
+    """Parses a binary COPY of (item bigint, vector halfvec) rows."""
     index = np.full(n_items, -1, dtype=np.int32)
     vectors = np.empty((count, EMBEDDING_DIMENSIONS), dtype=np.float16)
-    filled, pending, header_read = 0, bytearray(), False
+    filled = 0
+    for rows in _binary_rows(blocks, _VECTOR_ROW):
+        assert (rows["fields"] == 2).all() and (rows["dimensions"] == EMBEDDING_DIMENSIONS).all()
+        index[rows["item"]] = np.arange(filled, filled + len(rows))
+        vectors[filled : filled + len(rows)] = rows["vector"]
+        filled += len(rows)
+    assert filled == count
+    return index, vectors
+
+
+def read_key_copy(blocks: Iterable[bytes]) -> np.ndarray:
+    """Parses a binary COPY of one 32-byte bytea column into an (n, 32) array."""
+    parts = []
+    for rows in _binary_rows(blocks, _KEY_ROW):
+        assert (rows["fields"] == 1).all() and (rows["size"] == 32).all()
+        parts.append(rows["key"])
+    return np.concatenate(parts) if parts else np.empty((0, 32), dtype=np.uint8)
+
+
+def _binary_rows(blocks: Iterable[bytes], row: np.dtype) -> Iterator[np.ndarray]:
+    """Yields the rows of a binary COPY whose rows all have the same size, however the stream is cut into blocks."""
+    pending, header_read = bytearray(), False
     for block in blocks:
         pending += block
         if not header_read:
@@ -154,16 +192,11 @@ def read_vector_copy(blocks: Iterable[bytes], n_items: int, count: int) -> tuple
             assert pending[:11] == _COPY_SIGNATURE
             del pending[: _COPY_HEADER + int.from_bytes(pending[15:19], "big")]
             header_read = True
-        n = len(pending) // _VECTOR_ROW.itemsize
+        n = len(pending) // row.itemsize
         if n:
-            rows = np.frombuffer(bytes(pending[: n * _VECTOR_ROW.itemsize]), dtype=_VECTOR_ROW)
-            assert (rows["fields"] == 2).all() and (rows["dimensions"] == EMBEDDING_DIMENSIONS).all()
-            index[rows["item"]] = np.arange(filled, filled + n)
-            vectors[filled : filled + n] = rows["vector"]
-            filled += n
-            del pending[: n * _VECTOR_ROW.itemsize]
-    assert filled == count and bytes(pending) == b"\xff\xff"
-    return index, vectors
+            yield np.frombuffer(bytes(pending[: n * row.itemsize]), dtype=row)
+            del pending[: n * row.itemsize]
+    assert bytes(pending) == b"\xff\xff"
 
 
 def _frame(cur: psycopg.Cursor, query: str, columns: list[str]) -> pd.DataFrame:

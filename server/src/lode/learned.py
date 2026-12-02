@@ -37,20 +37,25 @@ class Features:
         self._author_followers = np.log1p(np.bincount(ds.follows.indices, minlength=ds.n_people))
         self._author_mean = np.log(signals.author_mean)
 
-    def for_user(self, user: int) -> Callable[[np.ndarray, int], np.ndarray]:
+    def for_user(self, user: int | None) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+        """`user` is None for someone the data has never seen."""
         signals, ds = self.signals, self.signals.ds
-        affinity = signals.affinity[user].toarray().ravel()
-        engagements = signals.train_engagements[user]
-        followed = ds.followed_by(user)
-        similarity = signals.user_similarity(user)
-        taste = signals.content_taste(user)
+        if user is None:
+            affinity, engagements, followed = np.zeros(ds.n_people), 0, np.empty(0, np.int32)
+            similarity, taste = np.zeros(ds.n_people), None
+        else:
+            affinity = signals.affinity[user].toarray().ravel()
+            engagements = signals.train_engagements[user]
+            followed = ds.followed_by(user)
+            similarity = signals.user_similarity(user)
+            taste = signals.content_taste(user)
 
         def features(items: np.ndarray, t: np.ndarray) -> np.ndarray:
             n = len(items)
             authors = ds.item_author[items]
             engagers, owner = signals.history.engagers_before(items, t)
             counts = np.bincount(owner, minlength=n)
-            age_hours = (t - ds.item_created[items]) / 3600
+            age_hours = np.maximum(t - ds.item_created[items], 0) / 3600
             columns = {
                 "affinity": np.log1p(affinity[authors]),
                 "affinity share": affinity[authors] / max(engagements, 1),

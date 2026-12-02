@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 
 from . import learned
+from .candidates import SOURCES, Candidates, union
 from .dataset import Dataset
 from .rankers import Scores, Signals, baselines
 
@@ -55,39 +56,17 @@ class Result:
 def evaluate(ds: Dataset, settings: Settings) -> Result:
     """Replays the last `test_days`: each engagement on fresh content becomes a case, where the
     engaged item is hidden among `negatives` items published in the same window, drawn from each
-    pool, and every ranker scores them with only what was known before the engagement.
-    Learned rankers train on the `fit_days` before the test, with profiles frozen where those start."""
+    pool, and every ranker scores them with only what was known before the engagement."""
     rng = np.random.default_rng(settings.seed)
     end = int(ds.eng_ts.max()) + 1
     test_start = end - 1 - int(settings.test_days * DAY)
-    fit_start = test_start - int(settings.fit_days * DAY)
     window = int(settings.window_days * DAY)
     signals = Signals(ds, test_start)
     rankers = baselines(signals, rng)
-    # With vectors, every ranker sees only items that have one, so the content ranker is not judged on gaps.
-    eligible = ds.vector_index >= 0 if ds.vectors is not None else np.ones(ds.n_items, dtype=bool)
+    eligible = eligible_items(ds)
     cases = make_cases(ds, test_start, end, window, settings.cases, settings.per_user, rng, eligible)
-    fit_rng = np.random.default_rng(settings.seed + 1)
-    fit_cases = make_cases(ds, fit_start, test_start, window, settings.fit_cases, settings.per_user, fit_rng, eligible)
-    engaged = engaged_by_user(ds, np.union1d(cases["user"], fit_cases["user"]))
-    everything, engaged_items = np.flatnonzero(eligible), np.unique(ds.eng_item)
-    engaged_items = engaged_items[eligible[engaged_items]]
-
-    def samplers_with(generator: np.random.Generator) -> dict[str, NegativeSampler]:
-        return {
-            name: NegativeSampler(
-                ds.item_created, engaged_items if p.engaged_only else everything, window, engaged, generator, p.same_age
-            )
-            for name, p in POOLS.items()
-        }
-
-    samplers = samplers_with(rng)
-    models = {}
-    if len(fit_cases):
-        fit_features = learned.Features(Signals(ds, fit_start))
-        x, y = learned.training_set(fit_features, fit_cases, samplers_with(fit_rng), settings.fit_negatives)
-        log.info("training on %d cases from %d users, %d rows", y.sum(), fit_cases["user"].nunique(), len(y))
-        models = learned.fit(x, y, settings.seed)
+    samplers = _samplers(ds, eligible, window, engaged_by_user(ds, cases["user"].unique()), rng)
+    models = train(ds, test_start, settings, eligible) if settings.fit_cases else {}
     features = learned.Features(signals)
     log.info("%d cases from %d users", len(cases), cases["user"].nunique())
 
@@ -112,15 +91,109 @@ def evaluate(ds: Dataset, settings: Settings) -> Result:
             log.info("%d users scored", done)
     rows += batch.rank(rng)
 
-    cases["followed"] = [
-        _followed(ds, u, a) for u, a in zip(cases["user"], ds.item_author[cases["item"].to_numpy()])
-    ]
-    cases["new_user"] = signals.train_engagements[cases["user"].to_numpy()] < NEW_USER_ENGAGEMENTS
-    authors = ds.item_author[cases["item"].to_numpy()]
-    cases["new_author"] = np.asarray(signals.affinity[cases["user"].to_numpy(), authors]).ravel() == 0
-    cases["first"] = signals.history.count_before(cases["item"].to_numpy(), cases["t"].to_numpy()) == 0
+    _describe_segments(cases, ds, signals)
     ranks = pd.DataFrame(rows, columns=["case", "pool", "ranker", "rank"])
     return Result(ranks, cases, test_start)
+
+
+def train(ds: Dataset, end: int, settings: Settings, eligible: np.ndarray) -> dict:
+    """Trains the learned rankers on the `fit_days` before `end`, with profiles frozen where those start, as
+    the test freezes them at its own start. Each training engagement sits beside negatives from every pool."""
+    rng = np.random.default_rng(settings.seed + 1)
+    fit_start = end - int(settings.fit_days * DAY)
+    window = int(settings.window_days * DAY)
+    cases = make_cases(ds, fit_start, end, window, settings.fit_cases, settings.per_user, rng, eligible)
+    if not len(cases):
+        return {}
+    samplers = _samplers(ds, eligible, window, engaged_by_user(ds, cases["user"].unique()), rng)
+    features = learned.Features(Signals(ds, fit_start))
+    x, y = learned.training_set(features, cases, samplers, settings.fit_negatives)
+    log.info("training on %d cases from %d users, %d rows", y.sum(), cases["user"].nunique(), len(y))
+    return learned.fit(x, y, settings.seed)
+
+
+RETRIEVAL_HIT_AT = [10, 50]
+
+
+def evaluate_retrieval(ds: Dataset, settings: Settings) -> pd.DataFrame:
+    """Replays the last `test_days` as the feed server would serve them: for each engagement, which candidate
+    sources would have preselected the engaged item, and where the trees rank it among all the candidates."""
+    rng = np.random.default_rng(settings.seed)
+    end = int(ds.eng_ts.max()) + 1
+    test_start = end - 1 - int(settings.test_days * DAY)
+    window = int(settings.window_days * DAY)
+    signals = Signals(ds, test_start)
+    eligible = eligible_items(ds)
+    cases = make_cases(ds, test_start, end, window, settings.cases, settings.per_user, rng, eligible)
+    model = train(ds, test_start, settings, eligible)["trees"]
+    candidates, features = Candidates(signals, window), learned.Features(signals)
+    log.info("%d cases from %d users", len(cases), cases["user"].nunique())
+
+    found, sizes, rows, batch = [], [], [], _LearnedBatch({"trees": model})
+    for done, (user, group) in enumerate(cases.groupby("user", sort=False)):
+        describe = features.for_user(user)
+        for case in group.itertuples():
+            sources = candidates.for_user(user, case.t, rng)
+            found.append([case.Index] + [case.item in sources.get(name, ()) for name in SOURCES])
+            pool = union(sources)
+            sizes.append(len(pool))
+            if case.item in pool:
+                ordered = np.concatenate([[case.item], pool[pool != case.item]])
+                batch.add((case.Index, "all"), describe(ordered, np.full(len(ordered), case.t)))
+                if batch.rows >= LEARNED_BATCH_ROWS:
+                    rows += batch.rank(rng)
+        if done and done % 500 == 0:
+            log.info("%d users served", done)
+    rows += batch.rank(rng)
+    log.info("%.0f candidates per request on average, %.0f at most", np.mean(sizes), np.max(sizes))
+
+    _describe_segments(cases, ds, signals)
+    found = pd.DataFrame(found, columns=["case", *SOURCES]).set_index("case")
+    cases = cases.join(found)
+    cases["any source"] = cases[SOURCES].any(axis=1)
+    ranks = pd.Series({case: rank for case, _, _, rank in rows}, dtype=float)
+    for k in RETRIEVAL_HIT_AT:
+        cases[f"trees top {k}"] = cases.index.map(ranks).fillna(np.inf).to_numpy() <= k
+    return cases
+
+
+def retrieval_summary(cases: pd.DataFrame) -> tuple[list[str], list[tuple]]:
+    """Share of engaged items each source preselects, and the trees' hit rates among all candidates, per segment."""
+    measures = [*SOURCES, "any source", *(f"trees top {k}" for k in RETRIEVAL_HIT_AT)]
+    headers, rows = ["measure"], {m: [m] for m in measures}
+    for segment, select in SEGMENTS.items():
+        part = cases[select(cases)]
+        headers.append(f"{segment} ({len(part):,})")
+        for m in measures:
+            rows[m].append(f"{100 * part[m].mean():.1f}%")
+    return headers, [tuple(r) for r in rows.values()]
+
+
+def eligible_items(ds: Dataset) -> np.ndarray:
+    # With vectors, every ranker sees only items that have one, so the content ranker is not judged on gaps.
+    return ds.vector_index >= 0 if ds.vectors is not None else np.ones(ds.n_items, dtype=bool)
+
+
+def _samplers(
+    ds: Dataset, eligible: np.ndarray, window: int, engaged: dict[int, np.ndarray], rng: np.random.Generator
+) -> dict[str, "NegativeSampler"]:
+    everything, engaged_items = np.flatnonzero(eligible), np.unique(ds.eng_item)
+    engaged_items = engaged_items[eligible[engaged_items]]
+    return {
+        name: NegativeSampler(
+            ds.item_created, engaged_items if pool.engaged_only else everything, window, engaged, rng, pool.same_age
+        )
+        for name, pool in POOLS.items()
+    }
+
+
+def _describe_segments(cases: pd.DataFrame, ds: Dataset, signals: Signals) -> None:
+    users, items = cases["user"].to_numpy(), cases["item"].to_numpy()
+    authors = ds.item_author[items]
+    cases["followed"] = [_followed(ds, u, a) for u, a in zip(users, authors)]
+    cases["new_user"] = signals.train_engagements[users] < NEW_USER_ENGAGEMENTS
+    cases["new_author"] = np.asarray(signals.affinity[users, authors]).ravel() == 0
+    cases["first"] = signals.history.count_before(items, cases["t"].to_numpy()) == 0
 
 
 def make_cases(

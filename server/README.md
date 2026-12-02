@@ -13,6 +13,8 @@ uv run lode lists             # latest profile and lists of everyone who engaged
 uv run lode stats             # what the collected data looks like
 uv run lode embed             # text embeddings of content, engaged items first
 uv run lode evaluate          # offline scores of every ranker
+uv run lode recall            # what the feed server's preselection would have found
+uv run lode serve             # the feed over HTTP, on localhost:8000
 uv run pytest
 ```
 
@@ -36,3 +38,15 @@ uv run pytest
 - Profiles (who engaged with which authors, and how much) are learned before the test week. Follow lists are the latest known, which may postdate an engagement.
 
 Two learned rankers combine every signal instead of fusing them with fixed weights: a logistic regression, whose weights are logged, and gradient-boosted trees. They train on the week before the test week (`--fit-days`), with profiles frozen at its start, exactly as the test freezes them at its own start, so nothing from the test leaks in. Each training engagement sits beside 100 items drawn from both pools. `--fit-cases 0` skips them.
+
+## Feed server
+
+`lode serve` answers feed requests over HTTP. Every request is signed with [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md): the `Authorization` header carries a kind 27235 event whose `u` tag is the full request URL and whose `method` tag is the HTTP method, created within 60 seconds of the request. Requests with a body add a `payload` tag holding the body's SHA-256. Each signature is accepted once. Behind a proxy, `LODE_PUBLIC_URL` gives the base URL clients sign. The signer's pubkey is the viewer: a key generated silently on first launch works like any other.
+
+- `GET /feed?limit=10` returns the next items, best first: `{"events": [...], "profiles": {"<pubkey>": {...}}}`. Events are the signed Nostr events, so the app can check them; profiles are their authors' latest kind 0, when known. An item never comes back once viewed, nor within 30 minutes of being served. Authors in the viewer's mute list (kind 10000) never appear, and one author fills at most one slot per page.
+- `POST /views` with `{"views": [{"id": "<event id>", "at": <unix seconds>, "ms": <time on screen>}]}` records what the viewer saw and for how long, up to 500 views per request.
+- `GET /health` says whether a snapshot is loaded.
+
+Every 15 minutes (`--refresh-minutes`), the server rebuilds its snapshot in the background: it loads the database, retrains the trees on the last week exactly as `lode evaluate` does, and indexes the candidates. A request then preselects a few thousand items published in the last 3 days, from seven sources: recent items of followed authors, of the authors the viewer engaged with most, items that people with similar tastes engaged with, items whose text resembles what the viewer liked, trending items, the newest items, and a random sample. The trees rank them. `lode recall` replays the test week through this preselection, to see which sources find the items people actually engaged with.
+
+Not there yet: items published since the last snapshot wait for the next one, views do not feed the model yet, and exploration (Thompson sampling, as [docs/cold-start.md](../docs/cold-start.md) describes) is reduced to the random sample.
