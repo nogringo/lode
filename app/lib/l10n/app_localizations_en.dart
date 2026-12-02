@@ -1,0 +1,43 @@
+// ignore_for_file: deprecated_member_use
+
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get feedError => 'Couldn\'t load the feed.';
+
+  @override
+  String get feedWarmingUp => 'The feed is warming up. Try again in a minute.';
+
+  @override
+  String get feedEmpty => 'Nothing new for now.';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get readMore => 'Read more';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count min';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count h';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count d';
+  }
+}

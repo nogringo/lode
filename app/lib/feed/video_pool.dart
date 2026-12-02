@@ -1,0 +1,124 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+abstract interface class PoolPlayer {
+  void open(Uri url, {required bool play});
+  void play();
+  void pause();
+  void dispose();
+}
+
+/// A few players for the video on screen and the ones a swipe away, so the
+/// next one is already loaded and the device never runs out of decoders.
+/// Players are reused rather than made per video: making and dropping them
+/// while scrolling is what makes video feeds stutter.
+class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
+  VideoPool(this._create, {this.size = 3});
+
+  final P Function() _create;
+  final int size;
+
+  final _urls = <P, Uri>{};
+  final _pausedByViewer = <Uri>{};
+  Uri? _current;
+  bool _hidden = false;
+
+  P? playerFor(Uri url) {
+    for (final MapEntry(key: player, value: loaded) in _urls.entries) {
+      if (loaded == url) return player;
+    }
+    return null;
+  }
+
+  bool isPausedByViewer(Uri url) => _pausedByViewer.contains(url);
+
+  /// The video on screen, if any, and those the viewer may swipe to next.
+  void focus(Uri? current, Iterable<Uri> nearby) {
+    final wanted = {?current, ...nearby}.take(size).toSet();
+    final free = [
+      for (final MapEntry(key: player, value: url) in _urls.entries)
+        if (!wanted.contains(url)) player,
+    ];
+    var reassigned = false;
+    for (final url in wanted) {
+      if (playerFor(url) != null) continue;
+      final player = free.isNotEmpty ? free.removeLast() : _create();
+      _urls[player] = url;
+      player.open(url, play: false);
+      reassigned = true;
+    }
+    if (current != _current) _pausedByViewer.clear();
+    _current = current;
+    _apply();
+    if (reassigned) notifyListeners();
+  }
+
+  void togglePause(Uri url) {
+    if (url != _current) return;
+    if (!_pausedByViewer.remove(url)) _pausedByViewer.add(url);
+    _apply();
+    notifyListeners();
+  }
+
+  /// The app left the screen. Coming back plays again only what was playing.
+  void hide() {
+    _hidden = true;
+    _apply();
+  }
+
+  void show() {
+    _hidden = false;
+    _apply();
+  }
+
+  void _apply() {
+    for (final MapEntry(key: player, value: url) in _urls.entries) {
+      if (url == _current && !_hidden && !_pausedByViewer.contains(url)) {
+        player.play();
+      } else {
+        player.pause();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final player in _urls.keys) {
+      player.dispose();
+    }
+    _urls.clear();
+    super.dispose();
+  }
+}
+
+class MediaKitPlayer implements PoolPlayer {
+  MediaKitPlayer() {
+    controller = VideoController(player);
+  }
+
+  // Short clips need little read-ahead; mpv's default is 32 MB per player.
+  final player = Player(configuration: const PlayerConfiguration(bufferSize: 16 * 1024 * 1024));
+  late final VideoController controller;
+
+  @override
+  void open(Uri url, {required bool play}) {
+    unawaited(
+      player
+          .open(Media(url.toString()), play: play)
+          .then((_) => player.setPlaylistMode(PlaylistMode.single))
+          .onError((_, _) {}),
+    );
+  }
+
+  @override
+  void play() => unawaited(player.play());
+
+  @override
+  void pause() => unawaited(player.pause());
+
+  @override
+  void dispose() => unawaited(player.dispose());
+}

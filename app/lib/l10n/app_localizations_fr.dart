@@ -1,0 +1,43 @@
+// ignore_for_file: deprecated_member_use
+
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for French (`fr`).
+class AppLocalizationsFr extends AppLocalizations {
+  AppLocalizationsFr([String locale = 'fr']) : super(locale);
+
+  @override
+  String get feedError => 'Impossible de charger le fil.';
+
+  @override
+  String get feedWarmingUp => 'Le fil se prépare. Réessaie dans une minute.';
+
+  @override
+  String get feedEmpty => 'Rien de nouveau pour l\'instant.';
+
+  @override
+  String get retry => 'Réessayer';
+
+  @override
+  String get readMore => 'Lire la suite';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count min';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count h';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count j';
+  }
+}

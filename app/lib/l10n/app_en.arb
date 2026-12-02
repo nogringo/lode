@@ -1,0 +1,14 @@
+{
+  "@@locale": "en",
+  "feedError": "Couldn't load the feed.",
+  "feedWarmingUp": "The feed is warming up. Try again in a minute.",
+  "feedEmpty": "Nothing new for now.",
+  "retry": "Retry",
+  "readMore": "Read more",
+  "minutesAgo": "{count} min",
+  "@minutesAgo": {"placeholders": {"count": {"type": "int"}}},
+  "hoursAgo": "{count} h",
+  "@hoursAgo": {"placeholders": {"count": {"type": "int"}}},
+  "daysAgo": "{count} d",
+  "@daysAgo": {"placeholders": {"count": {"type": "int"}}}
+}

@@ -1,0 +1,11 @@
+{
+  "@@locale": "fr",
+  "feedError": "Impossible de charger le fil.",
+  "feedWarmingUp": "Le fil se prépare. Réessaie dans une minute.",
+  "feedEmpty": "Rien de nouveau pour l'instant.",
+  "retry": "Réessayer",
+  "readMore": "Lire la suite",
+  "minutesAgo": "{count} min",
+  "hoursAgo": "{count} h",
+  "daysAgo": "{count} j"
+}
