@@ -190,3 +190,28 @@ def test_learned_rankers_pick_up_a_favorite_author():
     assert hit_at_3["learned (linear)"] > 0.6
     assert hit_at_3["learned (trees)"] > 0.6
     assert hit_at_3["random"] < 0.3
+
+
+def test_retrieval_replays_each_case_for_the_user_and_for_newcomers():
+    from lode.evaluate import Settings, evaluate_retrieval, retrieval_summary
+
+    # Each of the 20 users reads one of two languages and engages with one author who writes in it.
+    rng = np.random.default_rng(0)
+    day = 86400
+    item_author = rng.integers(0, 10, 4000)
+    item_created = np.sort(rng.integers(0, 30 * day, 4000))
+    engagements = []
+    for user in range(10, 30):
+        for t in rng.integers(4 * day, 30 * day, 60):
+            fresh = np.flatnonzero((item_author == user % 10) & (item_created < t) & (item_created >= t - 3 * day))
+            if len(fresh):
+                engagements.append((user, rng.choice(fresh), t))
+    ds = dataset(item_author, item_created, engagements, n_people=30)
+    ds.languages = ["en", "fr", "und"]
+    ds.item_lang = (item_author % 2).astype(np.int16)
+
+    cases = evaluate_retrieval(ds, Settings(cases=100, fit_cases=200, fit_negatives=20))
+    headers, rows = retrieval_summary(cases)
+    measures = {row[0]: float(row[1].rstrip("%")) for row in rows}
+    assert measures["any source"] > 90
+    assert measures["newcomer + language: trees top 50"] >= measures["newcomer: trees top 50"]

@@ -74,3 +74,27 @@ def test_index_returns_the_latest_values_of_each_key_in_the_range():
 
 def test_union_merges_sources():
     assert union({"a": np.array([3, 1]), "b": np.array([1, 2])}).tolist() == [1, 2, 3]
+
+
+def with_languages(ds: Dataset) -> Dataset:
+    # Item 0 is French, 2 and 3 German, 5 has no text, the rest English.
+    ds.languages = ["de", "en", "fr", "und"]
+    ds.item_lang = np.array([2, 1, 0, 0, 1, 3, 1, 1], np.int16)
+    return ds
+
+
+def test_the_device_language_decides_for_a_newcomer_and_nudges_anyone_else():
+    signals = Signals(with_languages(world()), train_end=5 * DAY)
+    french = np.array([2])
+    assert signals.language_share(None, french).tolist() == [0, 0, 1, 0]
+    assert signals.read_languages(signals.language_share(None, french)).tolist() == [2]
+    # Viewer 0 engaged once with German before train_end: one German engagement against five for the device.
+    assert np.allclose(signals.language_share(0, french), [1 / 6, 0, 5 / 6, 0])
+    assert signals.read_languages(signals.language_share(None)) is None
+
+
+def test_sources_that_know_nothing_of_the_user_keep_to_their_languages():
+    ds = with_languages(world())
+    preselect = Candidates(Signals(ds, train_end=5 * DAY), WINDOW)
+    found = preselect.for_user(None, 10 * DAY, np.random.default_rng(0), languages=np.array([2]))
+    assert sorted(found["fresh"].tolist()) == [0, 5]

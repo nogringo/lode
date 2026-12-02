@@ -10,6 +10,11 @@ from .dataset import Dataset
 Scores = np.ndarray | tuple[np.ndarray, np.ndarray]
 Scorer = Callable[[np.ndarray, np.ndarray], Scores]
 
+# The device's languages count as this many engagements: decisive for a newcomer, a nudge for anyone else.
+DEVICE_LANGUAGE_WEIGHT = 5
+# A language that holds this share of someone's engagements is one they read.
+READ_LANGUAGE_SHARE = 0.1
+
 
 class History:
     """Engagements grouped by item, answering "what had happened to this item before t"."""
@@ -48,6 +53,37 @@ class Signals:
         self.author_mean = _author_mean(ds, train_end)
         order = np.argsort(users, kind="stable")
         self._trained_users, self._trained_items = users[order], ds.eng_item[train][order]
+        self.language_counts = None
+        if ds.item_lang is not None:
+            shape = (ds.n_people, len(ds.languages))
+            languages = ds.item_lang[ds.eng_item[train]]
+            self.language_counts = sparse.csr_matrix((np.ones(len(users)), (users, languages)), shape=shape)
+            self.language_counts.sum_duplicates()
+            self.undetermined = ds.languages.index("und") if "und" in ds.languages else -1
+
+    def language_share(self, user: int | None, device: np.ndarray = np.empty(0, np.int64)) -> np.ndarray | None:
+        """Share of the user's engagements in each language, the device's languages counting as a few more."""
+        if self.language_counts is None:
+            return None
+        share = np.zeros(len(self.ds.languages))
+        if user is not None:
+            share += self.language_counts[user].toarray().ravel()
+        total = share.sum()
+        if len(device):
+            share[device] += DEVICE_LANGUAGE_WEIGHT / len(device)
+            total += DEVICE_LANGUAGE_WEIGHT
+        return share / total if total else share
+
+    def read_languages(self, share: np.ndarray | None) -> np.ndarray | None:
+        """The languages someone reads, judging by their share, or None when nothing says."""
+        if share is None:
+            return None
+        known = share.copy()
+        if self.undetermined >= 0:
+            known[self.undetermined] = 0
+        if not known.any():
+            return None
+        return np.flatnonzero(known >= READ_LANGUAGE_SHARE * known.sum())
 
     def popularity(self, items: np.ndarray, t: int) -> np.ndarray:
         return self.history.count_before(items, t).astype(float)

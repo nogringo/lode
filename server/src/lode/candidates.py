@@ -67,10 +67,16 @@ class Candidates:
             self._float32 = self._vectors[start:].astype(np.float32)
 
     def for_user(
-        self, user: int | None, t: int, rng: np.random.Generator, muted: np.ndarray = _EMPTY
+        self,
+        user: int | None,
+        t: int,
+        rng: np.random.Generator,
+        muted: np.ndarray = _EMPTY,
+        languages: np.ndarray | None = None,
     ) -> dict[str, np.ndarray]:
         """Candidates per source, without the user's own items, what they engaged with before t, and muted authors.
-        `user` is None for someone the data has never seen."""
+        `user` is None for someone the data has never seen. With `languages`, the sources that know nothing
+        of the user keep to items in those languages, or in none."""
         start = t - self.window
         sources = {}
         if user is not None:
@@ -81,6 +87,8 @@ class Candidates:
             sources["content"] = self._similar_content(user, start, t)
         lo, hi = np.searchsorted(self._created, [start, t])
         recent = self._by_created[lo:hi]
+        if languages is not None and self.ds.item_lang is not None:
+            recent = recent[np.isin(self.ds.item_lang[recent], np.append(languages, self.signals.undetermined))]
         if len(recent):
             trending = self.signals.trending(recent, t)
             top = _top(trending, TRENDING)

@@ -113,11 +113,15 @@ def train(ds: Dataset, end: int, settings: Settings, eligible: np.ndarray) -> di
 
 
 RETRIEVAL_HIT_AT = [10, 50]
+# Each case is also served as if its user had just arrived: knowing nothing, then knowing only their language.
+NEWCOMERS = ["newcomer", "newcomer + language"]
 
 
 def evaluate_retrieval(ds: Dataset, settings: Settings) -> pd.DataFrame:
     """Replays the last `test_days` as the feed server would serve them: for each engagement, which candidate
-    sources would have preselected the engaged item, and where the trees rank it among all the candidates."""
+    sources would have preselected the engaged item, and where the trees rank it among all the candidates.
+    Each case is served again to a newcomer with no history, then to one whose device language is the main
+    language of the user's past engagements."""
     rng = np.random.default_rng(settings.seed)
     end = int(ds.eng_ts.max()) + 1
     test_start = end - 1 - int(settings.test_days * DAY)
@@ -130,18 +134,28 @@ def evaluate_retrieval(ds: Dataset, settings: Settings) -> pd.DataFrame:
     log.info("%d cases from %d users", len(cases), cases["user"].nunique())
 
     found, sizes, rows, batch = [], [], [], _LearnedBatch({"trees": model})
+    retrieved = {name: [] for name in NEWCOMERS}
     for done, (user, group) in enumerate(cases.groupby("user", sort=False)):
-        describe = features.for_user(user)
+        none = np.empty(0, np.int64)
+        views = {"": (user, none), "newcomer": (None, none), "newcomer + language": (None, _main_language(signals, user))}
+        served = {
+            name: (viewer, signals.read_languages(signals.language_share(viewer, device)), features.for_user(viewer, device))
+            for name, (viewer, device) in views.items()
+        }
         for case in group.itertuples():
-            sources = candidates.for_user(user, case.t, rng)
-            found.append([case.Index] + [case.item in sources.get(name, ()) for name in SOURCES])
-            pool = union(sources)
-            sizes.append(len(pool))
-            if case.item in pool:
-                ordered = np.concatenate([[case.item], pool[pool != case.item]])
-                batch.add((case.Index, "all"), describe(ordered, np.full(len(ordered), case.t)))
-                if batch.rows >= LEARNED_BATCH_ROWS:
-                    rows += batch.rank(rng)
+            for name, (viewer, read, describe) in served.items():
+                sources = candidates.for_user(viewer, case.t, rng, languages=read)
+                pool = union(sources)
+                if name:
+                    retrieved[name].append(case.item in pool)
+                else:
+                    found.append([case.Index] + [case.item in sources.get(source, ()) for source in SOURCES])
+                    sizes.append(len(pool))
+                if case.item in pool:
+                    ordered = np.concatenate([[case.item], pool[pool != case.item]])
+                    batch.add((case.Index, name), describe(ordered, np.full(len(ordered), case.t)))
+                    if batch.rows >= LEARNED_BATCH_ROWS:
+                        rows += batch.rank(rng)
         if done and done % 500 == 0:
             log.info("%d users served", done)
     rows += batch.rank(rng)
@@ -151,15 +165,34 @@ def evaluate_retrieval(ds: Dataset, settings: Settings) -> pd.DataFrame:
     found = pd.DataFrame(found, columns=["case", *SOURCES]).set_index("case")
     cases = cases.join(found)
     cases["any source"] = cases[SOURCES].any(axis=1)
-    ranks = pd.Series({case: rank for case, _, _, rank in rows}, dtype=float)
-    for k in RETRIEVAL_HIT_AT:
-        cases[f"trees top {k}"] = cases.index.map(ranks).fillna(np.inf).to_numpy() <= k
+    ranks = pd.DataFrame(rows, columns=["case", "view", "ranker", "rank"]).set_index(["case", "view"])["rank"]
+    for name in ["", *NEWCOMERS]:
+        prefix = f"{name}: " if name else ""
+        if name:
+            cases[f"{prefix}any source"] = retrieved[name]
+        view_ranks = ranks.xs(name, level="view") if name in ranks.index.get_level_values("view") else pd.Series(dtype=float)
+        for k in RETRIEVAL_HIT_AT:
+            cases[f"{prefix}trees top {k}"] = cases.index.map(view_ranks).fillna(np.inf).to_numpy() <= k
     return cases
+
+
+def _main_language(signals: Signals, user: int) -> np.ndarray:
+    """The code of the language the user engaged with most, leaving undetermined items aside, if any."""
+    share = signals.language_share(user)
+    if share is None:
+        return np.empty(0, np.int64)
+    share = share.copy()
+    if signals.undetermined >= 0:
+        share[signals.undetermined] = 0
+    return np.array([share.argmax()]) if share.any() else np.empty(0, np.int64)
 
 
 def retrieval_summary(cases: pd.DataFrame) -> tuple[list[str], list[tuple]]:
     """Share of engaged items each source preselects, and the trees' hit rates among all candidates, per segment."""
-    measures = [*SOURCES, "any source", *(f"trees top {k}" for k in RETRIEVAL_HIT_AT)]
+    measures = [
+        *SOURCES,
+        *(f"{prefix}{m}" for prefix in ["", *(f"{n}: " for n in NEWCOMERS)] for m in ["any source", *(f"trees top {k}" for k in RETRIEVAL_HIT_AT)])
+    ]
     headers, rows = ["measure"], {m: [m] for m in measures}
     for segment, select in SEGMENTS.items():
         part = cases[select(cases)]

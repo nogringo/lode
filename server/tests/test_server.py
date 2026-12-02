@@ -46,8 +46,14 @@ def running_server(key: PrivateKey):
     ds = world(origin=now - 10 * DAY)
     ds.people = np.repeat(np.arange(6, dtype=np.uint8)[:, None], 32, axis=1)
     ds.people[0] = np.frombuffer(key.public_key_xonly.format(), dtype=np.uint8)
+    # Items 2 and 4 open the same way, like the posts of a bot family.
+    texts = ["a", "b", "📰 In this week's issue: rates", "d", "📰 In this week's issue: rain", "f", "g", "h"]
     events = {
-        ds.item_ids[i].tobytes(): {"id": ds.item_ids[i].tobytes().hex(), "pubkey": ds.people[a].tobytes().hex()}
+        ds.item_ids[i].tobytes(): {
+            "id": ds.item_ids[i].tobytes().hex(),
+            "pubkey": ds.people[a].tobytes().hex(),
+            "content": texts[i],
+        }
         for i, a in enumerate(ds.item_author)
     }
     store = MemoryStore(events)
@@ -86,6 +92,17 @@ def test_the_feed_answers_signed_requests_and_never_repeats_itself():
         second = client.get("/feed?limit=2", headers=authorized(key, url))
         second_ids = [e["id"] for e in second.json()["events"]]
         assert second_ids and not set(first_ids) & set(second_ids)
+
+
+def test_a_page_never_holds_two_texts_that_open_alike():
+    key = PrivateKey()
+    app, _, _ = running_server(key)
+    url = "http://testserver/feed?limit=10"
+    with TestClient(app) as client:
+        wait_until_ready(client)
+        page = client.get("/feed?limit=10", headers=authorized(key, url)).json()["events"]
+    weekly = [e for e in page if e["content"].startswith("📰")]
+    assert len(page) >= 3 and len(weekly) == 1
 
 
 def test_views_are_recorded_for_their_signer():

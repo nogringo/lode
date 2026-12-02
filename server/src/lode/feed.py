@@ -35,16 +35,23 @@ class Feed:
         self.candidates = Candidates(signals, window, float32_after=built_at - window)
         keys = ds.people.tobytes()
         self.people = {keys[i * 32 : (i + 1) * 32]: i for i in range(len(ds.people))}
+        self.language_codes = {lang: code for code, lang in enumerate(ds.languages or [])}
 
-    def rank(self, viewer: bytes, t: int, limit: int, skip: set[bytes], muted: set[bytes]) -> list[Ranked]:
-        """The `limit` best items for the viewer at time t, leaving out `skip` (event ids) and `muted` (pubkeys)."""
+    def rank(
+        self, viewer: bytes, t: int, limit: int, skip: set[bytes], muted: set[bytes], languages: list[str] = ()
+    ) -> list[Ranked]:
+        """The `limit` best items for the viewer at time t, leaving out `skip` (event ids) and `muted` (pubkeys).
+        `languages` are the device's, as ISO 639 codes."""
         user = self.people.get(viewer)
         blocked = np.array([self.people[m] for m in muted if m in self.people], dtype=np.int64)
-        sources = self.candidates.for_user(user, t, np.random.default_rng(), blocked)
+        device = np.array([self.language_codes[l] for l in languages if l in self.language_codes], dtype=np.int64)
+        signals = self.features.signals
+        read = signals.read_languages(signals.language_share(user, device))
+        sources = self.candidates.for_user(user, t, np.random.default_rng(), blocked, read)
         items = union(sources)
         if not len(items):
             return []
-        scores = self.model.decision_function(self.features.for_user(user)(items, np.full(len(items), t)))
+        scores = self.model.decision_function(self.features.for_user(user, device)(items, np.full(len(items), t)))
         ranked, per_author = [], Counter()
         for i in np.argsort(-scores):
             item, author = items[i], self.ds.item_author[items[i]]

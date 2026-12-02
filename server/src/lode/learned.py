@@ -19,6 +19,7 @@ FEATURES = [
     "followed engagers",
     "co-engagement",
     "content",
+    "language",
     "engagements",
     "trending",
     "age",
@@ -37,9 +38,12 @@ class Features:
         self._author_followers = np.log1p(np.bincount(ds.follows.indices, minlength=ds.n_people))
         self._author_mean = np.log(signals.author_mean)
 
-    def for_user(self, user: int | None) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
-        """`user` is None for someone the data has never seen."""
+    def for_user(
+        self, user: int | None, device: np.ndarray = np.empty(0, np.int64)
+    ) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+        """`user` is None for someone the data has never seen; `device` holds the codes of the device's languages."""
         signals, ds = self.signals, self.signals.ds
+        language_share = signals.language_share(user, device)
         if user is None:
             affinity, engagements, followed = np.zeros(ds.n_people), 0, np.empty(0, np.int32)
             similarity, taste = np.zeros(ds.n_people), None
@@ -63,6 +67,7 @@ class Features:
                 "followed engagers": np.log1p(np.bincount(owner, np.isin(engagers, followed), minlength=n)),
                 "co-engagement": np.log1p(np.bincount(owner, similarity[engagers], minlength=n)),
                 "content": 0 if taste is None else np.maximum(signals.content_similarity(items, taste), 0),
+                "language": 0 if language_share is None else language_share[ds.item_lang[items]],
                 "engagements": np.log1p(counts),
                 "trending": np.log1p(counts / (age_hours + 2) ** 1.5),
                 "age": np.log1p(age_hours),

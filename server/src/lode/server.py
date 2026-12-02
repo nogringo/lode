@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import nip98
 from .feed import Feed, Ranked
+from .languages import language_text
 from .nostr import is_hex64
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ CREATE TABLE IF NOT EXISTS views (
 SERVED_COOLDOWN = "30 minutes"
 VIEWS_PER_REQUEST = 500
 VIEW_MAX_AGE = 7 * 86400
+# Bot families post the same template from many keys: on a page, no two texts may start alike.
+SIGNATURE_LENGTH = 24
 
 SKIPPED = f"""
 SELECT event_id FROM views WHERE viewer = %(viewer)s
@@ -166,13 +169,18 @@ def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | N
         return {"ready": feed is not None, "built_at": feed.built_at if feed else None}
 
     @app.get("/feed")
-    async def get_feed(request: Request, limit: Annotated[int, Query(ge=1, le=50)] = 10) -> dict:
+    async def get_feed(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=50)] = 10,
+        lang: Annotated[str, Query(max_length=100, description="the device's languages, such as fr,en-US")] = "",
+    ) -> dict:
         """The next items for the signer of the NIP-98 header, best first, with their authors' profiles."""
         viewer = await authenticate(request)
         feed = app.state.feed
         if feed is None:
             raise HTTPException(503, "the feed is still being built", headers={"Retry-After": "60"})
-        return await run_in_threadpool(_serve, feed, store, viewer, limit)
+        languages = [tag.split("-")[0].strip().lower() for tag in lang.split(",") if tag.strip()]
+        return await run_in_threadpool(_serve, feed, store, viewer, limit, languages)
 
     @app.post("/views", status_code=204)
     async def post_views(request: Request, body: Views) -> Response:
@@ -187,10 +195,21 @@ def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | N
     return app
 
 
-def _serve(feed: Feed, store: Store, viewer: bytes, limit: int) -> dict:
-    ranked = feed.rank(viewer, int(time.time()), limit, store.skipped(viewer), store.muted(viewer))
+def _serve(feed: Feed, store: Store, viewer: bytes, limit: int, languages: list[str]) -> dict:
+    ranked = feed.rank(viewer, int(time.time()), 3 * limit, store.skipped(viewer), store.muted(viewer), languages)
     events = store.events([r.event_id for r in ranked])
-    ranked = [r for r in ranked if r.event_id in events]
-    store.record_served(viewer, ranked)
-    notes = [events[r.event_id] for r in ranked]
+    page, signatures = [], set()
+    for r in ranked:
+        event = events.get(r.event_id)
+        if event is None:
+            continue
+        signature = language_text(event["content"], [])[:SIGNATURE_LENGTH].lower()
+        if signature and signature in signatures:
+            continue
+        signatures.add(signature)
+        page.append(r)
+        if len(page) == limit:
+            break
+    store.record_served(viewer, page)
+    notes = [events[r.event_id] for r in page]
     return {"events": notes, "profiles": store.profiles({note["pubkey"] for note in notes})}
