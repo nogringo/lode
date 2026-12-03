@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 // Relays the Lode server reads, so the ranking learns from what the viewer does.
@@ -13,8 +14,7 @@ final _lodeRelays = [
   'wss://relay.snort.social',
 ].map(RelayUrl.parse).toList();
 
-// Enough of the recipient's read relays to reach them without spraying.
-const _maxInboxRelays = 4;
+const _inboxBatch = 4;
 
 class NostrClient {
   NostrClient()
@@ -49,11 +49,9 @@ class NostrClient {
       _publish(event, _lodeRelays),
       if (recipient != null)
         _inboxOf(recipient).then(
-          (inbox) => _publish(
-            event,
-            inbox
-                .where((url) => !_lodeRelays.contains(url))
-                .take(_maxInboxRelays),
+          (inbox) => publishInTurn(
+            usableInbox(inbox),
+            (batch) => _publish(event, batch),
           ),
         ),
     ]);
@@ -67,6 +65,13 @@ class NostrClient {
       relays: targets,
       timeout: const Duration(seconds: 10),
     );
+    if (kDebugMode) {
+      unawaited(
+        publish.done.then(
+          (outcomes) => debugPrint('nostr: kind ${event.kind} $outcomes'),
+        ),
+      );
+    }
     await for (final outcomes in publish.outcomesStream) {
       if (outcomes.values.any((o) => o.status == RelayPublishStatus.accepted)) {
         return true;
@@ -79,7 +84,8 @@ class NostrClient {
     try {
       final relayList = await _nip65.fetch(pubkey);
       return relayList == null ? const [] : readRelaysOf(relayList);
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) debugPrint('nostr: no NIP-65 list for $pubkey: $error');
       return const [];
     }
   }
@@ -88,6 +94,33 @@ class NostrClient {
     _lifecycle.dispose();
     await relays.dispose();
   }
+}
+
+/// The relays of [inbox] worth trying, in their order. Lode's relays already
+/// get every event, a phone has no Tor, and release builds refuse cleartext.
+@visibleForTesting
+List<RelayUrl> usableInbox(Iterable<RelayUrl> inbox) => [
+  for (final url in inbox)
+    if (!_lodeRelays.contains(url) && _isWssOutsideTor(url)) url,
+];
+
+bool _isWssOutsideTor(RelayUrl url) {
+  final uri = Uri.parse(url);
+  return uri.scheme == 'wss' && !uri.host.endsWith('.onion');
+}
+
+/// Sends to [urls] [batch] at a time, in order, until one accepts: many relay
+/// lists start with paid, private or dead relays.
+@visibleForTesting
+Future<bool> publishInTurn(
+  List<RelayUrl> urls,
+  Future<bool> Function(Iterable<RelayUrl> batch) publish, {
+  int batch = _inboxBatch,
+}) async {
+  for (var start = 0; start < urls.length; start += batch) {
+    if (await publish(urls.skip(start).take(batch))) return true;
+  }
+  return false;
 }
 
 Future<bool> _anyTrue(List<Future<bool>> attempts) {
