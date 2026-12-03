@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../article/article_screen.dart';
 import '../l10n/app_localizations.dart';
 import 'age.dart';
 import 'disk_image.dart';
@@ -37,9 +38,21 @@ class NoteView extends StatelessWidget {
   final VideoPool<MediaKitPlayer> videos;
   final Likes likes;
 
+  void _openArticle(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ArticleScreen(item: item, likes: likes),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = item.content.media;
+    final author = AuthorRow(item: item, likes: likes);
+    final onReadArticle = item.content.isArticle
+        ? () => _openArticle(context)
+        : null;
     return GestureDetector(
       onDoubleTap: () => _send(context, likes.like(item.event)),
       child: ColoredBox(
@@ -67,13 +80,15 @@ class NoteView extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _Author(item: item, likes: likes),
-                          if (item.content.parts.isNotEmpty) ...[
+                          author,
+                          if (item.content.parts.isNotEmpty ||
+                              item.content.title != null) ...[
                             const SizedBox(height: 8),
-                            _TruncatedText(
+                            TruncatedText(
                               content: item.content,
                               fontSize: 16,
                               maxLines: 4,
+                              onReadArticle: onReadArticle,
                             ),
                           ],
                         ],
@@ -89,9 +104,14 @@ class NoteView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: _FittedText(content: item.content)),
+                      Expanded(
+                        child: _FittedText(
+                          content: item.content,
+                          onReadArticle: onReadArticle,
+                        ),
+                      ),
                       const SizedBox(height: 16),
-                      _Author(item: item, likes: likes),
+                      author,
                     ],
                   ),
                 ),
@@ -107,9 +127,10 @@ const _lineHeight = 1.3;
 
 /// Short notes get large type; long ones fill the screen and open in full.
 class _FittedText extends StatelessWidget {
-  const _FittedText({required this.content});
+  const _FittedText({required this.content, this.onReadArticle});
 
   final NoteContent content;
+  final VoidCallback? onReadArticle;
 
   double get _fontSize => switch (content.plainText.length) {
     <= 80 => 30,
@@ -126,16 +147,18 @@ class _FittedText extends StatelessWidget {
     int linesIn(double height) => max(1, (height / lineHeight).floor());
     return LayoutBuilder(
       builder: (context, constraints) {
+        Widget text(int lines) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _NoteText(
+            content: content,
+            fontSize: fontSize,
+            maxLines: lines,
+          ),
+        );
         final lines = linesIn(constraints.maxHeight);
-        if (!_overflows(context, content, fontSize, lines, constraints)) {
-          return Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: _NoteText(
-              content: content,
-              fontSize: fontSize,
-              maxLines: lines,
-            ),
-          );
+        if (onReadArticle == null &&
+            !_overflows(context, content, fontSize, lines, constraints)) {
+          return text(lines);
         }
         // Lines are counted in the space the button leaves, at any text size.
         return Column(
@@ -143,14 +166,11 @@ class _FittedText extends StatelessWidget {
           children: [
             Expanded(
               child: LayoutBuilder(
-                builder: (context, constraints) => _NoteText(
-                  content: content,
-                  fontSize: fontSize,
-                  maxLines: linesIn(constraints.maxHeight),
-                ),
+                builder: (context, constraints) =>
+                    text(linesIn(constraints.maxHeight)),
               ),
             ),
-            _ReadMore(content: content),
+            _ReadMore(content: content, onReadArticle: onReadArticle),
           ],
         );
       },
@@ -158,16 +178,23 @@ class _FittedText extends StatelessWidget {
   }
 }
 
-class _TruncatedText extends StatelessWidget {
-  const _TruncatedText({
+/// [content] cut at [maxLines], with a button to read it all when it is
+/// longer, or always when it opens an article.
+/// [content] cut at [maxLines], with a button to read it all when it is
+/// longer, or always when it opens an article.
+class TruncatedText extends StatelessWidget {
+  const TruncatedText({
+    super.key,
     required this.content,
     required this.fontSize,
     required this.maxLines,
+    this.onReadArticle,
   });
 
   final NoteContent content;
   final double fontSize;
   final int maxLines;
+  final VoidCallback? onReadArticle;
 
   @override
   Widget build(BuildContext context) {
@@ -177,8 +204,9 @@ class _TruncatedText extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _NoteText(content: content, fontSize: fontSize, maxLines: maxLines),
-          if (_overflows(context, content, fontSize, maxLines, constraints))
-            _ReadMore(content: content),
+          if (onReadArticle != null ||
+              _overflows(context, content, fontSize, maxLines, constraints))
+            _ReadMore(content: content, onReadArticle: onReadArticle),
         ],
       ),
     );
@@ -207,15 +235,17 @@ bool _overflows(
 }
 
 class _ReadMore extends StatelessWidget {
-  const _ReadMore({required this.content});
+  const _ReadMore({required this.content, this.onReadArticle});
 
   final NoteContent content;
+  final VoidCallback? onReadArticle;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return TextButton(
-      onPressed: () => _showFullText(context, content),
-      child: Text(AppLocalizations.of(context).readMore),
+      onPressed: onReadArticle ?? () => _showFullText(context, content),
+      child: Text(onReadArticle == null ? l10n.readMore : l10n.readArticle),
     );
   }
 }
@@ -257,7 +287,7 @@ class _NoteTextState extends State<_NoteText> {
   TapGestureRecognizer _tap(Uri url) => _taps.putIfAbsent(
     url,
     () => TapGestureRecognizer()
-      ..onTap = () => _openExternally(
+      ..onTap = () => openExternally(
         context,
         url,
         AppLocalizations.of(context).linkOpenFailed,
@@ -328,8 +358,9 @@ class _NoteTextState extends State<_NoteText> {
   }
 }
 
-class _Author extends StatelessWidget {
-  const _Author({required this.item, required this.likes});
+/// Who wrote [item] and when, and the heart that likes it.
+class AuthorRow extends StatelessWidget {
+  const AuthorRow({super.key, required this.item, required this.likes});
 
   final FeedItem item;
   final Likes likes;
@@ -516,7 +547,7 @@ class _YouTubeVideo extends StatelessWidget {
       label: AppLocalizations.of(context).watchOnYouTube,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _openExternally(
+        onTap: () => openExternally(
           context,
           media.url,
           AppLocalizations.of(context).openFailed,
@@ -561,7 +592,7 @@ class _YouTubeVideo extends StatelessWidget {
   }
 }
 
-Future<void> _openExternally(
+Future<void> openExternally(
   BuildContext context,
   Uri url,
   String failed,

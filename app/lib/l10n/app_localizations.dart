@@ -188,6 +188,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} y'**
   String yearsAgo(int count);
+
+  /// No description provided for @readArticle.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the article'**
+  String get readArticle;
 }
 
 class _AppLocalizationsDelegate

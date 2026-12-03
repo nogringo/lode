@@ -49,5 +49,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "readArticle": "Read the article"
 }

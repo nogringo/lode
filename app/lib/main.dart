@@ -52,6 +52,19 @@ class LodeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LodeMaterialApp(
+      home: FeedScreen(controller: controller, likes: likes),
+    );
+  }
+}
+
+class LodeMaterialApp extends StatelessWidget {
+  const LodeMaterialApp({super.key, required this.home});
+
+  final Widget home;
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Lode',
       debugShowCheckedModeBanner: false,
@@ -64,7 +77,7 @@ class LodeApp extends StatelessWidget {
         ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
-      home: FeedScreen(controller: controller, likes: likes),
+      home: home,
     );
   }
 }

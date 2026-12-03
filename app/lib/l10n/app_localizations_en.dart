@@ -65,4 +65,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String yearsAgo(int count) {
     return '$count y';
   }
+
+  @override
+  String get readArticle => 'Read the article';
 }

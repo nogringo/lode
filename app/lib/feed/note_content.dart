@@ -49,12 +49,16 @@ class NoteContent {
     required this.media,
     this.title,
     this.isHighlight = false,
+    this.isArticle = false,
   });
 
   final List<TextPart> parts;
   final List<Media> media;
   final String? title;
   final bool isHighlight;
+
+  /// A NIP-23 article, whose text here is only its summary.
+  final bool isArticle;
 
   String get plainText => parts
       .map(
@@ -97,12 +101,7 @@ class NoteContent {
     for (final item in described.values) {
       add(item);
     }
-    text = text
-        .replaceAllMapped(
-          _profileReference,
-          (m) => '@${m[1]!.substring(0, 12)}...',
-        )
-        .replaceAll(_eventReference, '')
+    text = shortReferences(text)
         .replaceAll(RegExp(r'[ \t]+\n'), '\n')
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
@@ -111,6 +110,7 @@ class NoteContent {
       media: media,
       title: _tag(event.tags, 'title'),
       isHighlight: event.kind == _highlightKind,
+      isArticle: event.kind == _articleKind,
     );
   }
 }
@@ -126,6 +126,13 @@ final _profileReference = RegExp(
 final _eventReference = RegExp(
   r'nostr:(?:note1|nevent1|naddr1)[02-9ac-hj-np-z]+',
 );
+
+/// [text] with its profile references shortened and its event references
+/// left out (NIP-21).
+String shortReferences(String text) => text
+    .replaceAllMapped(_profileReference, (m) => '@${m[1]!.substring(0, 12)}...')
+    .replaceAll(_eventReference, '');
+
 final _shortcode = RegExp(r':([A-Za-z0-9_+-]+):');
 
 const _imageExtensions = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'heic'};
