@@ -7,9 +7,10 @@ The Flutter app people download: a full-screen vertical feed of Nostr notes, ran
 Start the feed server first (`uv run lode serve` in `../server`), then:
 
 ```bash
-flutter run                                                   # iOS simulator: reaches the Mac as localhost
-flutter run --dart-define=LODE_SERVER=http://10.0.2.2:8000    # Android emulator
+flutter run
 ```
+
+The app finds the server at `localhost:8000` on the iOS simulator and at `10.0.2.2:8000` (the Mac, seen from inside) on an Android emulator. Elsewhere, give the address with `--dart-define=LODE_SERVER=http://<host>:8000`.
 
 The app answers "warming up" until the server has built its first ranking model.
 
