@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'api/lode_api.dart';
 import 'config.dart';
+import 'feed/disk_image.dart';
 import 'feed/feed_controller.dart';
 import 'feed/feed_screen.dart';
 import 'feed/likes.dart';
@@ -34,6 +35,7 @@ Future<void> main() async {
     file: JsonFile(File('$support/likes.json')),
   );
   await likes.load();
+  ImageDiskCache.shared.prune().ignore();
   runApp(
     LodeApp(
       controller: FeedController(api: api, languages: languages),

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
 import 'age.dart';
+import 'disk_image.dart';
 import 'feed_controller.dart';
 import 'feed_video.dart';
 import 'likes.dart';
@@ -18,7 +19,7 @@ import 'video_pool.dart';
 ImageProvider feedImage(BuildContext context, Uri url) {
   final media = MediaQuery.of(context);
   return ResizeImage(
-    NetworkImage(url.toString()),
+    DiskImage(url),
     width: (media.size.width * media.devicePixelRatio).round(),
     policy: ResizeImagePolicy.fit,
   );
@@ -294,8 +295,8 @@ class _NoteTextState extends State<_NoteText> {
               PlainText(:final text) => TextSpan(text: text),
               CustomEmoji(:final shortcode, :final url) => WidgetSpan(
                 alignment: PlaceholderAlignment.middle,
-                child: Image.network(
-                  url.toString(),
+                child: Image(
+                  image: DiskImage(url),
                   height: fontSize * 1.2,
                   semanticLabel: shortcode,
                   errorBuilder: (_, _, _) => Text(':$shortcode:', style: style),
