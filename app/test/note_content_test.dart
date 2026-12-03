@@ -98,6 +98,119 @@ void main() {
     expect(note.media.single.url.toString(), 'https://cdn.example/cover.png');
   });
 
+  group('an article without summary', () {
+    String excerpt(String markdown) => content(markdown, kind: 30023).plainText;
+
+    test('shows its first two paragraphs without markup', () {
+      expect(
+        excerpt(
+          '# Weekly\n\n'
+          '📰 **In this week\'s issue:**\n\n'
+          '> A _quoted_ line with `code`, ~~gone~~ and *emphasis*.\n\n'
+          'A third paragraph.',
+        ),
+        '📰 In this week\'s issue:\n\n'
+        'A quoted line with code, gone and emphasis.',
+      );
+    });
+
+    test('keeps the text of links and drops rules and tables', () {
+      expect(
+        excerpt(
+          'Read [the post](https://blog.example/p) or <https://a.example>.\n\n'
+          '---\n\n'
+          '| a | b |\n|---|---|\n| 1 | 2 |\n\n'
+          'Last.',
+        ),
+        'Read the post or https://a.example.\n\nLast.',
+      );
+    });
+
+    test('turns images into media, even inside a link', () {
+      final note = content(
+        '[![Gallery](https://i.example/a.png "cover")](https://x.example)\n'
+        'Text ![](https://blossom.example/abc).',
+        kind: 30023,
+      );
+      expect(note.plainText, 'Text .');
+      expect(note.media.single.url.toString(), 'https://i.example/a.png');
+    });
+
+    test('skips code blocks, even with blank lines inside', () {
+      expect(
+        excerpt('```\nfirst\n\nsecond\n```\n\nAfter the code.'),
+        'After the code.',
+      );
+    });
+
+    test('turns bullets, line breaks, escapes and entities into text', () {
+      expect(
+        excerpt('* Sats: 137k<br>Fees &amp; tips\n- 1\\. not a *list*'),
+        '• Sats: 137k\nFees & tips\n• 1. not a list',
+      );
+    });
+
+    test('leaves markers that are not around a word', () {
+      expect(
+        excerpt('bulls**t, snake_case_name, 2 * 3 * 4 and #nostr'),
+        'bulls**t, snake_case_name, 2 * 3 * 4 and #nostr',
+      );
+    });
+  });
+
+  test('an article summary loses its markup too', () {
+    final note = content(
+      '',
+      kind: 30023,
+      tags: [
+        ['summary', 'The **short** version'],
+      ],
+    );
+    expect(note.plainText, 'The short version');
+  });
+
+  group('a short note', () {
+    test('loses its bold, links, code and heading marks', () {
+      expect(
+        content(
+          '### DCX Message ###\n'
+          '📰 **In this week\'s issue:**\n'
+          'See [the report](https://example.org/r) and `man jail`.',
+        ).plainText,
+        'DCX Message\n'
+        '📰 In this week\'s issue:\n'
+        'See the report and man jail.',
+      );
+    });
+
+    test('keeps single asterisks and underscores, quotes and lists', () {
+      const text =
+          '*looks closer* ¯\\_(ツ)_/¯ _not italic_ 2**10\n'
+          '> be me\n'
+          '- item\n'
+          '~~~~~~\n'
+          '#nostr';
+      expect(content(text).plainText, text);
+    });
+
+    test(
+      'keeps stars that are not bold and the blank line after a heading',
+      () {
+        expect(
+          content('*** Moving to @cosplaybot ***\n## Explore Jaipur\n\nText')
+              .plainText,
+          '*** Moving to @cosplaybot ***\nExplore Jaipur\n\nText',
+        );
+      },
+    );
+
+    test('shows a Markdown image as media', () {
+      final note = content('Look ![a cat](https://cdn.example/cat.jpg)');
+      expect(note.plainText, 'Look');
+      expect(note.media.single.url.toString(), 'https://cdn.example/cat.jpg');
+    });
+  });
+
   test('a highlight is marked as one', () {
     expect(content('a quoted passage', kind: 9802).isHighlight, isTrue);
   });

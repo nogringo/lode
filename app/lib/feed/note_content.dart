@@ -66,13 +66,18 @@ class NoteContent {
       if (seen.add(item.url.toString())) media.add(item);
     }
 
-    var text = event.content;
+    String text;
     if (event.kind == _articleKind) {
-      text = _tag(event.tags, 'summary') ?? _firstParagraphs(event.content);
+      text = switch (_tag(event.tags, 'summary')) {
+        final summary? => _plainMarkdown(summary),
+        null => _firstParagraphs(event.content),
+      };
       final image = Uri.tryParse(_tag(event.tags, 'image') ?? '');
       if (image != null && image.hasScheme) {
         add(Media(url: image, type: MediaType.image));
       }
+    } else {
+      text = _plainNoteMarkup(event.content);
     }
     text = text.replaceAllMapped(_url, (match) {
       final raw = _trimTrailing(match[0]!);
@@ -145,13 +150,109 @@ String? _tag(List<List<String>> tags, String name) {
   return null;
 }
 
-String _firstParagraphs(String markdown) {
-  final paragraphs = markdown
-      .split(RegExp(r'\n\s*\n'))
-      .map((p) => p.trim())
-      .where((p) => p.isNotEmpty && !p.startsWith('#') && !p.startsWith('!['));
-  return paragraphs.take(2).join('\n\n');
+String _firstParagraphs(String markdown) => markdown
+    .replaceAll(_codeBlock, '')
+    .split(RegExp(r'\n\s*\n'))
+    .map(_plainMarkdown)
+    .where((paragraph) => paragraph.isNotEmpty)
+    .take(2)
+    .join('\n\n');
+
+final _codeBlock = RegExp(r'```.*?(?:```|$)', dotAll: true);
+// Headings repeat the title; rules and tables say nothing in an excerpt.
+final _skippedLine = RegExp(
+  r'^\s*(?:#{1,6}(?:\s|$)|([-*_])(?:\s*\1){2,}\s*$|\|.*\|\s*$)',
+);
+final _heading = RegExp(
+  r'^#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$',
+  multiLine: true,
+);
+final _quoteMarker = RegExp(r'^(?:\s*>)+\s?');
+final _bulletMarker = RegExp(r'^(\s*)[-*+]\s+');
+final _escaped = RegExp(r'\\([\\`*_{}\[\]()#+\-.!>|~])');
+final _image = RegExp(r'!\[[^\]]*\]\(([^)\s]*)[^)]*\)');
+final _link = RegExp(r'\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])');
+final _autolink = RegExp(r'<(https?://[^>\s]+)>');
+final _lineBreakTag = RegExp(r'<br\s*/?>', caseSensitive: false);
+final _htmlTag = RegExp(r'</?[a-zA-Z][^>]*>');
+// Markers only count against a word, so "bulls**t", "2**10" or "*** a ***"
+// stay.
+final _code = RegExp(r'`([^`\n]+)`');
+final _bold = RegExp(r'(?<![\w*])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?![\w*])');
+final _articleMarkup = [
+  _code,
+  _bold,
+  RegExp(r'(?<![\w_])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w_])'),
+  RegExp(r'(?<![\w~])~~(?=[^\s~])(.+?)(?<=[^\s~])~~(?![\w~])'),
+  RegExp(r'(?<![*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![*\w])'),
+  RegExp(r'(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)'),
+];
+// &amp; goes last, so "&amp;lt;" stays "&lt;".
+const _entities = {
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&nbsp;': ' ',
+  '&amp;': '&',
+};
+// Escaped characters hide in the Private Use Area while the markup goes.
+const _hidden = 0xE000;
+final _hiddenCharacter = RegExp(
+  '[${String.fromCharCode(_hidden)}-${String.fromCharCode(_hidden + 0x7F)}]',
+);
+
+/// The markup short notes use on purpose, rare as it is: bold, links, code
+/// and headings. A single * or _ stays: in notes it is an emote or a kaomoji.
+String _plainNoteMarkup(String text) =>
+    _linksAsText(text)
+        .replaceAllMapped(_heading, (m) => m[1]!)
+        .replaceAllMapped(_code, (m) => m[1]!)
+        .replaceAllMapped(_bold, (m) => m[1]!);
+
+/// [markdown] (NIP-23) as the plain text of an excerpt.
+String _plainMarkdown(String markdown) {
+  final lines = markdown
+      .replaceAllMapped(
+        _escaped,
+        (m) => String.fromCharCode(_hidden + m[1]!.codeUnitAt(0)),
+      )
+      .split('\n')
+      .where((line) => !_skippedLine.hasMatch(line))
+      .map(
+        (line) => line
+            .replaceFirst(_quoteMarker, '')
+            .replaceFirstMapped(_bulletMarker, (m) => '${m[1]}• '),
+      );
+  var text = _linksAsText(lines.join('\n'))
+      .replaceAll(_lineBreakTag, '\n')
+      .replaceAll(_htmlTag, '');
+  for (final markup in _articleMarkup) {
+    text = text.replaceAllMapped(markup, (m) => m[1]!);
+  }
+  for (final MapEntry(key: entity, value: character) in _entities.entries) {
+    text = text.replaceAll(entity, character);
+  }
+  return text
+      .replaceAllMapped(
+        _hiddenCharacter,
+        (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - _hidden),
+      )
+      .trim();
 }
+
+/// Links keep their text. An image keeps its url, which becomes media, unless
+/// nothing in it says it is an image.
+String _linksAsText(String text) => text
+    .replaceAllMapped(
+      _image,
+      (m) => switch (Uri.tryParse(m[1]!)) {
+        final url? when _typeOf(url) != null => m[1]!,
+        _ => '',
+      },
+    )
+    .replaceAllMapped(_link, (m) => m[1]!)
+    .replaceAllMapped(_autolink, (m) => m[1]!);
 
 /// NIP-92 `imeta` tags, by url: `["imeta", "url https://...", "m image/jpeg", "dim 1080x1920"]`.
 Map<String, Media> _imetaByUrl(List<List<String>> tags) {
