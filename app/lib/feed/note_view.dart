@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
+import 'age.dart';
 import 'feed_controller.dart';
 import 'feed_video.dart';
 import 'likes.dart';
@@ -405,9 +406,13 @@ String _age(BuildContext context, int createdAt) {
   final age = DateTime.now().difference(
     DateTime.fromMillisecondsSinceEpoch(createdAt * 1000),
   );
-  if (age.inHours < 1) return l10n.minutesAgo(max(age.inMinutes, 1));
-  if (age.inDays < 1) return l10n.hoursAgo(age.inHours);
-  return l10n.daysAgo(age.inDays);
+  return switch (ageIn(age)) {
+    (AgeUnit.minutes, final count) => l10n.minutesAgo(count),
+    (AgeUnit.hours, final count) => l10n.hoursAgo(count),
+    (AgeUnit.days, final count) => l10n.daysAgo(count),
+    (AgeUnit.months, final count) => l10n.monthsAgo(count),
+    (AgeUnit.years, final count) => l10n.yearsAgo(count),
+  };
 }
 
 class _MediaGallery extends StatefulWidget {

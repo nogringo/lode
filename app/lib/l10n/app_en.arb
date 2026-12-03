@@ -33,5 +33,21 @@
   "likeFailed": "Couldn't reach Nostr. Try again.",
   "watchOnYouTube": "Watch on YouTube",
   "openFailed": "Couldn't open the video.",
-  "linkOpenFailed": "Couldn't open the link."
+  "linkOpenFailed": "Couldn't open the link.",
+  "monthsAgo": "{count} mo",
+  "@monthsAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "yearsAgo": "{count} y",
+  "@yearsAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

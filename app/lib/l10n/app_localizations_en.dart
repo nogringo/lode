@@ -55,4 +55,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkOpenFailed => 'Couldn\'t open the link.';
+
+  @override
+  String monthsAgo(int count) {
+    return '$count mo';
+  }
+
+  @override
+  String yearsAgo(int count) {
+    return '$count y';
+  }
 }

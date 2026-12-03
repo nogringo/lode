@@ -55,4 +55,20 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get linkOpenFailed => 'Impossible d\'ouvrir le lien.';
+
+  @override
+  String monthsAgo(int count) {
+    return '$count mois';
+  }
+
+  @override
+  String yearsAgo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ans',
+      one: '1 an',
+    );
+    return '$_temp0';
+  }
 }

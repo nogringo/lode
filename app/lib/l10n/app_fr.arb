@@ -12,5 +12,7 @@
   "likeFailed": "Impossible de joindre Nostr. Réessaie.",
   "watchOnYouTube": "Regarder sur YouTube",
   "openFailed": "Impossible d'ouvrir la vidéo.",
-  "linkOpenFailed": "Impossible d'ouvrir le lien."
+  "linkOpenFailed": "Impossible d'ouvrir le lien.",
+  "monthsAgo": "{count} mois",
+  "yearsAgo": "{count, plural, =1{1 an} other{{count} ans}}"
 }
