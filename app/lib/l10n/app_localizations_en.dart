@@ -52,4 +52,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openFailed => 'Couldn\'t open the video.';
+
+  @override
+  String get linkOpenFailed => 'Couldn\'t open the link.';
 }

@@ -32,5 +32,6 @@
   "like": "Like",
   "likeFailed": "Couldn't reach Nostr. Try again.",
   "watchOnYouTube": "Watch on YouTube",
-  "openFailed": "Couldn't open the video."
+  "openFailed": "Couldn't open the video.",
+  "linkOpenFailed": "Couldn't open the link."
 }

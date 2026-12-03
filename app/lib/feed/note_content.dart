@@ -34,6 +34,13 @@ class CustomEmoji extends TextPart {
   final Uri url;
 }
 
+/// A link that is not media, shown without its scheme.
+class WebLink extends TextPart {
+  const WebLink(this.url, this.label);
+  final Uri url;
+  final String label;
+}
+
 /// What a note shows on screen: its text without the media links, and the
 /// media itself.
 class NoteContent {
@@ -54,6 +61,7 @@ class NoteContent {
         (part) => switch (part) {
           PlainText(:final text) => text,
           CustomEmoji(:final shortcode) => ':$shortcode:',
+          WebLink(:final label) => label,
         },
       )
       .join();
@@ -330,7 +338,32 @@ Map<String, Uri> _emojis(List<List<String>> tags) => {
 };
 
 List<TextPart> _parts(String text, Map<String, Uri> emojis) {
-  if (emojis.isEmpty) return text.isEmpty ? [] : [PlainText(text)];
+  final parts = <TextPart>[];
+  var start = 0;
+  for (final match in _url.allMatches(text)) {
+    final raw = _trimTrailing(match[0]!);
+    final url = Uri.tryParse(raw);
+    if (url == null || url.host.isEmpty) continue;
+    parts.addAll(_withEmojis(text.substring(start, match.start), emojis));
+    parts.add(WebLink(url, _linkLabel(raw)));
+    start = match.start + raw.length;
+  }
+  parts.addAll(_withEmojis(text.substring(start), emojis));
+  return parts;
+}
+
+const _linkLabelLength = 40;
+
+String _linkLabel(String url) {
+  final label = url
+      .replaceFirst(RegExp(r'^https?://(?:www\.)?', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'/$'), '');
+  final characters = label.runes;
+  if (characters.length <= _linkLabelLength) return label;
+  return '${String.fromCharCodes(characters.take(_linkLabelLength))}...';
+}
+
+List<TextPart> _withEmojis(String text, Map<String, Uri> emojis) {
   final parts = <TextPart>[];
   var start = 0;
   for (final match in _shortcode.allMatches(text)) {

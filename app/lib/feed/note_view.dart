@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_string_color/dostr_string_color.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -169,7 +170,7 @@ void _showFullText(BuildContext context, NoteContent content) {
   );
 }
 
-class _NoteText extends StatelessWidget {
+class _NoteText extends StatefulWidget {
   const _NoteText({
     required this.content,
     required this.fontSize,
@@ -181,7 +182,33 @@ class _NoteText extends StatelessWidget {
   final int? maxLines;
 
   @override
+  State<_NoteText> createState() => _NoteTextState();
+}
+
+class _NoteTextState extends State<_NoteText> {
+  final _taps = <Uri, TapGestureRecognizer>{};
+
+  TapGestureRecognizer _tap(Uri url) => _taps.putIfAbsent(
+    url,
+    () => TapGestureRecognizer()
+      ..onTap = () => _openExternally(
+        context,
+        url,
+        AppLocalizations.of(context).linkOpenFailed,
+      ),
+  );
+
+  @override
+  void dispose() {
+    for (final tap in _taps.values) {
+      tap.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _NoteText(:content, :fontSize, :maxLines) = widget;
     final style = TextStyle(
       fontSize: fontSize,
       height: _FittedText._lineHeight,
@@ -208,6 +235,11 @@ class _NoteText extends StatelessWidget {
                   semanticLabel: shortcode,
                   errorBuilder: (_, _, _) => Text(':$shortcode:', style: style),
                 ),
+              ),
+              WebLink(:final url, :final label) => TextSpan(
+                text: label,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+                recognizer: _tap(url),
               ),
             },
         ],
@@ -401,16 +433,6 @@ class _YouTubeVideo extends StatelessWidget {
 
   final Media media;
 
-  Future<void> _open(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final failed = AppLocalizations.of(context).openFailed;
-    final opened = await launchUrl(
-      media.url,
-      mode: LaunchMode.externalApplication,
-    ).catchError((_) => false);
-    if (!opened) messenger.showSnackBar(SnackBar(content: Text(failed)));
-  }
-
   @override
   Widget build(BuildContext context) {
     final poster = media.poster!;
@@ -419,7 +441,11 @@ class _YouTubeVideo extends StatelessWidget {
       label: AppLocalizations.of(context).watchOnYouTube,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _open(context),
+        onTap: () => _openExternally(
+          context,
+          media.url,
+          AppLocalizations.of(context).openFailed,
+        ),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -458,4 +484,17 @@ class _YouTubeVideo extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _openExternally(
+  BuildContext context,
+  Uri url,
+  String failed,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final opened = await launchUrl(
+    url,
+    mode: LaunchMode.externalApplication,
+  ).catchError((_) => false);
+  if (!opened) messenger.showSnackBar(SnackBar(content: Text(failed)));
 }

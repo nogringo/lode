@@ -11,5 +11,6 @@
   "like": "J'aime",
   "likeFailed": "Impossible de joindre Nostr. Réessaie.",
   "watchOnYouTube": "Regarder sur YouTube",
-  "openFailed": "Impossible d'ouvrir la vidéo."
+  "openFailed": "Impossible d'ouvrir la vidéo.",
+  "linkOpenFailed": "Impossible d'ouvrir le lien."
 }

@@ -15,9 +15,27 @@ void main() {
     final note = content(
       'Sunrise https://cdn.example/a.jpg. More at https://blog.example/post',
     );
-    expect(note.plainText, 'Sunrise . More at https://blog.example/post');
+    expect(note.plainText, 'Sunrise . More at blog.example/post');
     expect(note.media.single.url.toString(), 'https://cdn.example/a.jpg');
     expect(note.media.single.type, MediaType.image);
+  });
+
+  test('other links lose their scheme, keep the punctuation after them', () {
+    final note = content(
+      'Read https://www.blog.example/2026/12/post/. Or (https://x.example)',
+    );
+    expect(note.plainText, 'Read blog.example/2026/12/post. Or (x.example)');
+    final link = note.parts[1] as WebLink;
+    expect(link.url.toString(), 'https://www.blog.example/2026/12/post/');
+    expect((note.parts[2] as PlainText).text, '. Or (');
+  });
+
+  test('a long link shows its first 40 characters', () {
+    final link =
+        content('https://example.org/${'a' * 60}?utm_source=x').parts.single
+            as WebLink;
+    expect(link.label, 'example.org/${'a' * 28}...');
+    expect(link.url.query, 'utm_source=x');
   });
 
   test('imeta tags type links that have no extension and give their shape', () {
@@ -156,7 +174,7 @@ void main() {
           '| a | b |\n|---|---|\n| 1 | 2 |\n\n'
           'Last.',
         ),
-        'Read the post or https://a.example.\n\nLast.',
+        'Read the post or a.example.\n\nLast.',
       );
     });
 
