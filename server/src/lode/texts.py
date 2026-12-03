@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import time
@@ -17,7 +18,8 @@ CREATE TABLE IF NOT EXISTS texts (
     lang text NOT NULL,
     lookalike boolean NOT NULL,
     domain text,
-    sensitive boolean NOT NULL
+    sensitive boolean NOT NULL,
+    payload boolean NOT NULL
 );
 """
 
@@ -39,6 +41,8 @@ _LOOKALIKE = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0530-\u058f\u13a0-\u13ff\
 _NOSTR_REFERENCE = re.compile(r"(nostr:)?(npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{6,}")
 _SHORTCODE = re.compile(r":[\w+-]+:")
 _SPACES = re.compile(r"\s+")
+_TOKEN = re.compile(r"[A-Za-z0-9+/=_.:?-]{32,}")
+_DIGIT = re.compile(r"[0-9]")
 # fastText reads a Japanese sentence holding a few English words as English; kana and hangul settle it.
 _KANA = re.compile(r"[぀-ヿ]")
 _HANGUL = re.compile(r"[가-힯]")
@@ -91,6 +95,21 @@ def is_sensitive(content: str, tags: list) -> bool:
     return _SENSITIVE_TEXT.search(content) is not None
 
 
+def is_payload(content: str) -> bool:
+    """Machine output posted as a note: a JSON document, or one long token of base64, hex and the like, as apps
+    publish for presence, signaling and encrypted messages. Links and Nostr references are not payloads."""
+    text = content.strip()
+    if text.startswith(("{", "[")):
+        try:
+            json.loads(text)
+        except (ValueError, RecursionError):
+            return False
+        return True
+    if "://" in text or _NOSTR_REFERENCE.fullmatch(text):
+        return False
+    return _TOKEN.fullmatch(text) is not None and _DIGIT.search(text) is not None
+
+
 def link_domain(content: str) -> str | None:
     """The host of the first link, without `www.`."""
     match = _HOST.search(content)
@@ -107,11 +126,11 @@ def run(dsn: str, content_kinds: list[int]) -> None:
         with reader.cursor(name="pending") as cur:
             cur.execute(f"SELECT e.id, e.content, e.tags {PENDING}", params)
             while rows := cur.fetchmany(CHUNK):
-                columns = "event_id, lang, lookalike, domain, sensitive"
+                columns = "event_id, lang, lookalike, domain, sensitive, payload"
                 with writer.cursor() as out, out.copy(f"COPY texts ({columns}) FROM STDIN") as copy:
                     for event_id, content, tags in rows:
                         text = language_text(content, tags)
                         read = (detect(text), has_lookalikes(text), link_domain(content), is_sensitive(content, tags))
-                        copy.write_row((event_id, *read))
+                        copy.write_row((event_id, *read, is_payload(content)))
                 done += len(rows)
                 log.info("%d/%d read, %.0f per second", done, total, done / (time.monotonic() - started))

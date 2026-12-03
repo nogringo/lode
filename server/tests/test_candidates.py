@@ -129,3 +129,14 @@ def test_sensitive_content_waits_until_the_viewer_engaged_with_some():
     hidden = preselect.for_user(0, 10 * DAY, np.random.default_rng(0), sensitive=False)
     shown = preselect.for_user(0, 10 * DAY, np.random.default_rng(0), sensitive=True)
     assert hidden["follows"].tolist() == [] and shown["follows"].tolist() == [0]
+
+
+def test_machine_payloads_are_never_offered():
+    ds = world()
+    ds.item_payload = np.zeros(8, bool)
+    ds.item_payload[[0, 3, 5]] = True
+    preselect = Candidates(Signals(ds, train_end=5 * DAY), WINDOW)
+    for user in (0, None):
+        found = preselect.for_user(user, 10 * DAY, np.random.default_rng(0))
+        assert all(not ds.item_payload[items].any() for items in found.values())
+    assert sorted(preselect.for_user(None, 10 * DAY, np.random.default_rng(0))["fresh"].tolist()) == [2, 4, 6, 7]

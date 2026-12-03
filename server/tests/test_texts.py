@@ -1,4 +1,4 @@
-from lode.texts import UNDETERMINED, detect, has_lookalikes, is_sensitive, language_text, link_domain
+from lode.texts import UNDETERMINED, detect, has_lookalikes, is_payload, is_sensitive, language_text, link_domain
 
 
 def test_links_references_and_custom_emoji_carry_no_language():
@@ -39,3 +39,18 @@ def test_content_marked_sensitive_is_recognized():
     assert is_sensitive(":nsfw: drawing https://media.example/a.webp", [])
     assert is_sensitive("drawing https://media.misskeyusercontent.com/io/a.webp?sensitive=true", [])
     assert not is_sensitive("#nsfwish is not a tag here, nor is sensitive=false", [["t", "art"]])
+
+
+def test_machine_payloads_are_told_from_notes():
+    assert is_payload('{"iv":"WlFctXPTn/maXoNZ","ct":"lnkSm1NEmnkPIJT548PeBHrVN5aGHefGXNtu"}')
+    assert is_payload(' [{"type":"presence","payload":"online"}]\n')
+    assert is_payload("Bk4yNXI0Y2xnTnJmSkRRbE9hQ2xhcVZ1d3pCZz09?iv=MTIzNDU2Nzg5MDEyMzQ1Ng==")
+    assert is_payload("VCW1:2a5a3d784972771ced9470d5:f71ff5ec1b47754dccaa70a1c73b23")
+    assert not is_payload("[Caishen Oracle: whale alert] 500 BTC moved")
+    assert not is_payload("{not json, just braces}")
+    assert not is_payload("[" * 100_000)
+    assert not is_payload("https://example.com/a/very/long/path/to/an/image0123456789.jpg")
+    assert not is_payload("nostr:nevent1qqsqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0")
+    assert not is_payload("夕方くらいから身体が痒いと思ったらなんか全身に蕁麻疹出てるんだが")
+    assert not is_payload("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH")
+    assert not is_payload("gm")

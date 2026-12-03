@@ -50,9 +50,11 @@ class Candidates:
     def __init__(self, signals: Signals, window: int, float32_after: int | None = None):
         ds = signals.ds
         self.signals, self.ds, self.window = signals, ds, window
-        self._by_created = np.argsort(ds.item_created, kind="stable")
+        self._payload = ds.item_payload
+        offered = np.arange(ds.n_items) if ds.item_payload is None else np.flatnonzero(~ds.item_payload)
+        self._by_created = offered[np.argsort(ds.item_created[offered], kind="stable")]
         self._created = ds.item_created[self._by_created]
-        self._authored = _Index(ds.item_author, ds.item_created, np.arange(ds.n_items))
+        self._authored = _Index(ds.item_author[offered], ds.item_created[offered], offered)
         self._engaged = _Index(ds.eng_user, ds.eng_ts, ds.eng_item)
         self._vectors = None
         if ds.vectors is not None:
@@ -78,10 +80,10 @@ class Candidates:
         languages: np.ndarray | None = None,
         sensitive: bool = True,
     ) -> dict[str, np.ndarray]:
-        """Candidates per source, without the user's own items, what they engaged with before t, and muted authors.
-        `user` is None for someone the data has never seen. With `languages`, the sources that know nothing
-        of the user keep to items in those languages, or in none. Without `sensitive`, content marked sensitive is
-        left out."""
+        """Candidates per source, without the user's own items, what they engaged with before t, muted authors and
+        machine payloads. `user` is None for someone the data has never seen. With `languages`, the sources that
+        know nothing of the user keep to items in those languages, or in none. Without `sensitive`, content marked
+        sensitive is left out."""
         start = t - self.window
         sources = {}
         if user is not None:
@@ -120,6 +122,7 @@ class Candidates:
             name: items[
                 ~np.isin(self.ds.item_author[items], blocked)
                 & ~np.isin(items, engaged)
+                & (True if self._payload is None else ~self._payload[items])
                 & (True if hidden is None else ~hidden[items])
             ]
             for name, items in sources.items()

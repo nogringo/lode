@@ -63,7 +63,7 @@ PREPARE = [
 ITEMS = "SELECT p.person, it.created FROM eval_items it JOIN eval_people p USING (pubkey) ORDER BY it.item"
 ITEMS_WITH_TEXTS = """
 SELECT p.person, it.created, coalesce(t.lang, 'und'), coalesce(t.lookalike, false)::int, t.domain,
-       coalesce(t.sensitive, false)::int
+       coalesce(t.sensitive, false)::int, coalesce(t.payload, false)::int
 FROM eval_items it
 JOIN eval_people p USING (pubkey) LEFT JOIN texts t ON t.event_id = it.id
 ORDER BY it.item
@@ -128,6 +128,7 @@ class Dataset:
     languages: list[str] | None = None
     item_lookalike: np.ndarray | None = None
     item_sensitive: np.ndarray | None = None
+    item_payload: np.ndarray | None = None
     # Codes into `domains`, the hosts of each item's first link, or -1 without a link.
     item_domain: np.ndarray | None = None
     domains: list[str] | None = None
@@ -151,7 +152,7 @@ def load(dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = F
         if cur.execute("SELECT to_regclass('texts')").fetchone()[0] is None:
             items = _frame(cur, ITEMS, ["author", "created"])
         else:
-            columns = ["author", "created", "lang", "lookalike", "domain", "sensitive"]
+            columns = ["author", "created", "lang", "lookalike", "domain", "sensitive", "payload"]
             items = _frame(cur, ITEMS_WITH_TEXTS, columns, {"lang": "category", "domain": "category"})
         engagements = _frame(cur, ENGAGEMENTS, ["user", "item", "ts"])
         follows = _frame(cur, FOLLOWS, ["follower", "followed"])
@@ -259,6 +260,7 @@ def assemble(
         languages=list(items["lang"].cat.categories) if "lang" in items else None,
         item_lookalike=items["lookalike"].to_numpy(bool) if "lookalike" in items else None,
         item_sensitive=items["sensitive"].to_numpy(bool) if "sensitive" in items else None,
+        item_payload=items["payload"].to_numpy(bool) if "payload" in items else None,
         item_domain=items["domain"].cat.codes.to_numpy(np.int32) if "domain" in items else None,
         domains=list(items["domain"].cat.categories) if "domain" in items else None,
     )
