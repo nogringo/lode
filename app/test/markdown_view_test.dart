@@ -1,5 +1,7 @@
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lode/article/markdown_view.dart';
+import 'package:lode/nostr/profile.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
@@ -56,14 +58,20 @@ Read [the spec](https://nips.example/23) &amp; more.
   });
 
   testWidgets('Nostr references read as names, not codes', (tester) async {
+    final bob = 'b' * 64;
     await pumpLode(
       tester,
-      const Scaffold(
+      Scaffold(
         body: MarkdownView(
-          markdown: 'Thanks nostr:npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m for nostr:note1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m this.',
+          markdown:
+              'Thanks nostr:npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m and nostr:${Npub(bob).encode()} for nostr:note1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m this.',
+          mentioned: {bob: const Profile(name: 'Bob')},
         ),
       ),
     );
-    expect(richText('Thanks @npub1sg6plzp... for  this.'), findsOneWidget);
+    expect(
+      richText('Thanks @npub1sg6plzp... and @Bob for  this.'),
+      findsOneWidget,
+    );
   });
 }

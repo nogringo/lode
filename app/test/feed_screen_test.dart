@@ -48,6 +48,7 @@ void main() {
       ),
       languages: const ['en'],
       settings: settings,
+      metadataOf: (_) async => null,
     );
   });
 

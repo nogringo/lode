@@ -2,6 +2,7 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 
 import '../controller.dart';
 import '../feed/feed_controller.dart';
+import '../feed/note_content.dart';
 import '../nostr/notes.dart';
 import '../nostr/profile.dart';
 
@@ -51,9 +52,21 @@ class AuthorController extends Controller {
     ]);
     loading = false;
     update();
+    final naming = _nameMentions();
     if (profile?.nip05 case final address?) {
       nip05Verified = await source.verifyNip05(address, pubkey);
       update();
     }
+    await naming;
+  }
+
+  /// The notes again, with names for the people they mention.
+  Future<void> _nameMentions() async {
+    final mentioned = await profilesOf({
+      for (final item in notes) ...mentionedPubkeys(item.event),
+    }, source.metadataOf);
+    if (mentioned.isEmpty) return;
+    notes.setAll(0, [for (final item in notes) item.withProfiles(mentioned)]);
+    update();
   }
 }

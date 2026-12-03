@@ -1,6 +1,8 @@
 import 'package:dostr_nip01/dostr_nip01.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lode/feed/note_content.dart';
+import 'package:lode/nostr/profile.dart';
 
 NoteContent content(
   String text, {
@@ -114,8 +116,81 @@ void main() {
       final npub = 'npub1${'q' * 58}';
       final note = content('cc nostr:$npub see nostr:note1${'z' * 58}');
       expect(note.plainText, 'cc @${npub.substring(0, 12)}... see');
+      final carol = Npub('c' * 64).encode();
+      final nprofile = Nprofile(
+        pubkey: 'c' * 64,
+        relays: ['wss://relay.example'],
+      ).encode();
+      expect(
+        content('cc nostr:$nprofile').plainText,
+        'cc @${carol.substring(0, 12)}...',
+      );
     },
   );
+
+  test('profile references read as the names the page knows', () {
+    final bob = 'b' * 64;
+    final carol = 'c' * 64;
+    final npub = Npub(bob).encode();
+    final nprofile = Nprofile(
+      pubkey: carol,
+      relays: ['wss://relay.example'],
+    ).encode();
+    final note = NoteContent.of(
+      Nip01Event(
+        pubkey: 'a' * 64,
+        kind: 1,
+        content: 'gm nostr:$npub and nostr:$nprofile',
+      ),
+      mentioned: {
+        bob: const Profile(name: 'Bob'),
+        carol: const Profile(name: 'Carol'),
+      },
+    );
+    expect(note.plainText, 'gm @Bob and @Carol');
+    expect(
+      mentionedPubkeys(
+        Nip01Event(
+          pubkey: 'a' * 64,
+          kind: 1,
+          content: 'nostr:$npub nostr:$nprofile nostr:$npub',
+        ),
+      ),
+      {bob, carol},
+    );
+  });
+
+  test('a bridged post names the real keys its tags list', () {
+    final unsigned = 'd' * 64;
+    final sara = 'e' * 64;
+    final shown = Npub(unsigned).encode();
+    Nip01Event post({required bool bridged}) => Nip01Event(
+      pubkey: 'a' * 64,
+      kind: 1,
+      tags: [
+        ['p', unsigned],
+        ['p', sara],
+        if (bridged)
+          [
+            'proxy',
+            'https://mastodon.example/users/a/statuses/1',
+            'activitypub',
+          ],
+      ],
+      content: 'nostr:$shown : hi',
+    );
+    final mentioned = {sara: const Profile(name: 'Sara')};
+    expect(mentionedPubkeys(post(bridged: true)), {sara});
+    expect(
+      NoteContent.of(post(bridged: true), mentioned: mentioned).plainText,
+      '@Sara : hi',
+    );
+    expect(mentionedPubkeys(post(bridged: false)), {unsigned});
+    expect(
+      NoteContent.of(post(bridged: false), mentioned: mentioned).plainText,
+      '@${shown.substring(0, 12)}... : hi',
+    );
+  });
 
   test(
     'custom emoji with a tag become images, unknown shortcodes stay text',

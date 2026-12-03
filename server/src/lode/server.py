@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from . import nip98
 from .feed import Feed, Ranked
 from .texts import language_text
-from .nostr import is_hex64
+from .nostr import is_hex64, mentioned_pubkeys
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,8 @@ VIEWS_PER_REQUEST = 500
 VIEW_MAX_AGE = 7 * 86400
 # Bot families post the same template from many keys: on a page, no two texts may start alike.
 SIGNATURE_LENGTH = 24
+# Bots mention hundreds of people per note; a few names are enough to read one.
+MENTIONS_PER_NOTE = 20
 
 SKIPPED = f"""
 SELECT event_id FROM views WHERE viewer = %(viewer)s
@@ -175,7 +177,8 @@ def create_app(build_feed: Callable[[], Feed], store: Store, public_url: str | N
         lang: Annotated[str, Query(max_length=100, description="the device's languages, such as fr,en-US")] = "",
         sensitive: Annotated[bool, Query(description="show content marked sensitive, as the viewer chose")] = False,
     ) -> dict:
-        """The next items for the signer of the NIP-98 header, best first, with their authors' profiles."""
+        """The next items for the signer of the NIP-98 header, best first, with the profiles of their authors and
+        of the people they mention."""
         viewer = await authenticate(request)
         feed = app.state.feed
         if feed is None:
@@ -214,4 +217,7 @@ def _serve(feed: Feed, store: Store, viewer: bytes, limit: int, languages: list[
             break
     store.record_served(viewer, page)
     notes = [events[r.event_id] for r in page]
-    return {"events": notes, "profiles": store.profiles({note["pubkey"] for note in notes})}
+    people = {note["pubkey"] for note in notes}
+    for note in notes:
+        people.update(mentioned_pubkeys(note)[:MENTIONS_PER_NOTE])
+    return {"events": notes, "profiles": store.profiles(people)}

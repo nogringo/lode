@@ -1,4 +1,7 @@
 import 'package:dostr_nip01/dostr_nip01.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
+
+import '../nostr/profile.dart';
 
 enum MediaType { image, video, youTube }
 
@@ -70,7 +73,11 @@ class NoteContent {
       )
       .join();
 
-  factory NoteContent.of(Nip01Event event) {
+  /// Mentions read as the names [mentioned] gives them, by pubkey.
+  factory NoteContent.of(
+    Nip01Event event, {
+    Map<String, Profile> mentioned = const {},
+  }) {
     final described = _imetaByUrl(event.tags);
     final media = <Media>[];
     final seen = <String>{};
@@ -101,7 +108,13 @@ class NoteContent {
     for (final item in described.values) {
       add(item);
     }
-    text = shortReferences(text)
+    final bridged = _bridgedMentions(event);
+    final names = {
+      ...mentioned,
+      for (final MapEntry(key: shown, value: real) in bridged.entries)
+        shown: ?mentioned[real],
+    };
+    text = shortReferences(text, names)
         .replaceAll(RegExp(r'[ \t]+\n'), '\n')
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
@@ -127,11 +140,62 @@ final _eventReference = RegExp(
   r'nostr:(?:note1|nevent1|naddr1)[02-9ac-hj-np-z]+',
 );
 
-/// [text] with its profile references shortened and its event references
-/// left out (NIP-21).
-String shortReferences(String text) => text
-    .replaceAllMapped(_profileReference, (m) => '@${m[1]!.substring(0, 12)}...')
+/// [text] with its profile references as names, or as short npubs when
+/// [mentioned] has no name for them, and its event references left out
+/// (NIP-21).
+String shortReferences(
+  String text, [
+  Map<String, Profile> mentioned = const {},
+]) => text
+    .replaceAllMapped(_profileReference, (m) => _mention(m[1]!, mentioned))
     .replaceAll(_eventReference, '');
+
+String _mention(String entity, Map<String, Profile> mentioned) {
+  final pubkey = _pubkeyOf(entity);
+  if (mentioned[pubkey]?.name case final name?) return '@$name';
+  // An nprofile opens on its relay hints, the same for many people.
+  final code = pubkey == null ? entity : Npub(pubkey).encode();
+  return '@${code.substring(0, 12)}...';
+}
+
+/// The pubkeys [event] mentions (NIP-27).
+Set<String> mentionedPubkeys(Nip01Event event) {
+  final bridged = _bridgedMentions(event);
+  return {
+    for (final shown in _shownPubkeys(event.content)) bridged[shown] ?? shown,
+  };
+}
+
+Set<String> _shownPubkeys(String text) => {
+  for (final match in _profileReference.allMatches(text)) ?_pubkeyOf(match[1]!),
+};
+
+/// Mostr writes, for each person a bridged ActivityPub post mentions, a key
+/// nobody signs with, then lists their real keys after those in `p` tags, in
+/// the same order.
+Map<String, String> _bridgedMentions(Nip01Event event) {
+  final isBridged = event.tags.any(
+    (tag) => tag.length > 2 && tag[0] == 'proxy' && tag[2] == 'activitypub',
+  );
+  if (!isBridged) return const {};
+  final shown = _shownPubkeys(event.content).toList();
+  final tagged = [
+    for (final tag in event.tags)
+      if (tag.length > 1 && tag[0] == 'p') tag[1],
+  ];
+  if (shown.isEmpty || tagged.length != 2 * shown.length) return const {};
+  for (final (i, pubkey) in shown.indexed) {
+    if (tagged[i] != pubkey) return const {};
+  }
+  return {
+    for (final (i, pubkey) in shown.indexed) pubkey: tagged[shown.length + i],
+  };
+}
+
+String? _pubkeyOf(String entity) => switch (Nip19Entity.tryDecode(entity)) {
+  Npub(:final pubkey) || Nprofile(:final pubkey) => pubkey,
+  _ => null,
+};
 
 final _shortcode = RegExp(r':([A-Za-z0-9_+-]+):');
 

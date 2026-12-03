@@ -7,6 +7,7 @@ from coincurve import PrivateKey
 from fastapi.testclient import TestClient
 from test_candidates import DAY, WINDOW, world
 from test_nip98 import header
+from test_nostr import NPUB, NPUB_HEX
 
 from lode.feed import Feed
 from lode.learned import FEATURES
@@ -32,7 +33,7 @@ class MemoryStore:
         return {i: self._events[i] for i in ids if i in self._events}
 
     def profiles(self, pubkeys):
-        return {}
+        return {pubkey: {"pubkey": pubkey, "kind": 0} for pubkey in pubkeys}
 
     def record_served(self, viewer, ranked):
         self.served += [(viewer, r.event_id) for r in ranked]
@@ -47,12 +48,13 @@ def running_server(key: PrivateKey):
     ds.people = np.repeat(np.arange(6, dtype=np.uint8)[:, None], 32, axis=1)
     ds.people[0] = np.frombuffer(key.public_key_xonly.format(), dtype=np.uint8)
     # Items 2 and 4 open the same way, like the posts of a bot family.
-    texts = ["a", "b", "📰 In this week's issue: rates", "d", "📰 In this week's issue: rain", "f", "g", "h"]
+    texts = [f"a for nostr:{NPUB}", "b", "📰 In this week's issue: rates", "d", "📰 In this week's issue: rain", "f", "g", "h"]
     events = {
         ds.item_ids[i].tobytes(): {
             "id": ds.item_ids[i].tobytes().hex(),
             "pubkey": ds.people[a].tobytes().hex(),
             "content": texts[i],
+            "tags": [],
         }
         for i, a in enumerate(ds.item_author)
     }
@@ -88,6 +90,8 @@ def test_the_feed_answers_signed_requests_and_never_repeats_itself():
         assert first_ids[0] == ds.item_ids[0].tobytes().hex()
         assert len(first_ids) == 2
         assert client.get("/feed?limit=2", headers=headers).status_code == 401
+
+        assert set(first.json()["profiles"]) >= {e["pubkey"] for e in first.json()["events"]} | {NPUB_HEX}
 
         second = client.get("/feed?limit=2", headers=authorized(key, url))
         second_ids = [e["id"] for e in second.json()["events"]]

@@ -86,6 +86,7 @@ class _LodeAppState extends State<LodeApp> {
         api: LodeApi(server: Uri.parse(lodeServer), signer: signer),
         languages: widget.languages,
         settings: widget.settings,
+        metadataOf: widget.nostr.metadataOf,
       ),
       likes: Likes(
         signer: signer,

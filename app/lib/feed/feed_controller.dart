@@ -9,11 +9,22 @@ import 'note_content.dart';
 import 'view_tracker.dart';
 
 class FeedItem {
-  FeedItem(this.event, this.profile) : content = NoteContent.of(event);
+  FeedItem(this.event, this.profile, {this.mentioned = const {}})
+    : content = NoteContent.of(event, mentioned: mentioned);
 
   final Nip01Event event;
   final Profile? profile;
+
+  /// Profiles of the people [event] may mention, by pubkey.
+  final Map<String, Profile> mentioned;
   final NoteContent content;
+
+  /// This item, with the profiles it lacked taken from [found].
+  FeedItem withProfiles(Map<String, Profile> found) => FeedItem(
+    event,
+    profile ?? found[event.pubkey],
+    mentioned: {...mentioned, ...found},
+  );
 }
 
 class FeedController extends Controller {
@@ -21,6 +32,7 @@ class FeedController extends Controller {
     required this.api,
     required this.languages,
     required this.settings,
+    required this.metadataOf,
     ViewTracker? tracker,
   }) {
     this.tracker = tracker ?? ViewTracker(send: api.sendViews);
@@ -29,6 +41,9 @@ class FeedController extends Controller {
   final LodeApi api;
   final List<String> languages;
   final Settings settings;
+
+  /// Where the profiles the server lacks are read, from relays.
+  final Future<Nip01Event?> Function(String pubkey) metadataOf;
   late final ViewTracker tracker;
 
   final items = <FeedItem>[];
@@ -51,11 +66,17 @@ class FeedController extends Controller {
         languages: languages,
         sensitive: settings.sensitive,
       );
-      for (final event in page.events) {
-        if (_ids.add(event.id)) {
-          items.add(FeedItem(event, page.profiles[event.pubkey]));
-        }
-      }
+      final added = [
+        for (final event in page.events)
+          if (_ids.add(event.id))
+            FeedItem(
+              event,
+              page.profiles[event.pubkey],
+              mentioned: page.profiles,
+            ),
+      ];
+      items.addAll(added);
+      _fillProfiles(added).ignore();
       exhausted = page.events.isEmpty;
       // The page view reports page changes only: not the page it opens on, nor
       // a loading page that turns into a note under the viewer's eyes.
@@ -68,6 +89,24 @@ class FeedController extends Controller {
       loading = false;
       update();
     }
+  }
+
+  /// Asks relays for the authors and mentioned people of [added] whom the
+  /// server had no profile of, and shows them once found.
+  Future<void> _fillProfiles(List<FeedItem> added) async {
+    final found = await profilesOf({
+      for (final item in added) ...[
+        if (item.profile == null) item.event.pubkey,
+        for (final pubkey in mentionedPubkeys(item.event))
+          if (!item.mentioned.containsKey(pubkey)) pubkey,
+      ],
+    }, metadataOf);
+    if (found.isEmpty) return;
+    for (final item in added) {
+      final index = items.indexOf(item);
+      if (index >= 0) items[index] = item.withProfiles(found);
+    }
+    update();
   }
 
   void onPageShown(int index) {

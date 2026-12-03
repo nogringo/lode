@@ -1,6 +1,6 @@
 from coincurve import PrivateKey
 
-from lode.nostr import compute_id, is_valid, replace_key
+from lode.nostr import compute_id, is_valid, mentioned_pubkeys, replace_key
 
 # A real note: emoji, full-width spaces and line breaks exercise NIP-01 serialization.
 REAL_NOTE = {
@@ -86,3 +86,28 @@ def test_replace_key():
     assert replace_key(10003, pk, []) == f"10003:{pk}"
     assert replace_key(30023, pk, [["d", "slug"]]) == f"30023:{pk}:slug"
     assert replace_key(30023, pk, []) == f"30023:{pk}:"
+
+
+# NIP-19's own examples.
+NPUB = "npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg"
+NPUB_HEX = "7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e"
+NPROFILE = "nprofile1qqsrhuxx8l9ex335q7he0f09aej04zpazpl0ne2cgukyawd24mayt8gpp4mhxue69uhhytnc9e3k7mgpz4mhxue69uhkg6nzv9ejuumpv34kytnrdaksjlyr9p"
+NPROFILE_HEX = "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d"
+
+
+def test_mentions_are_read_from_npubs_and_nprofiles():
+    content = f"gm nostr:{NPUB} and nostr:{NPROFILE}, again nostr:{NPUB}"
+    assert mentioned_pubkeys({"content": content, "tags": []}) == [NPUB_HEX, NPROFILE_HEX]
+
+
+def test_only_well_formed_mentions_count():
+    broken = NPUB[:-1] + ("q" if NPUB[-1] != "q" else "p")
+    assert mentioned_pubkeys({"content": f"{NPUB} nostr:{broken} nostr:note1{NPUB[5:]}", "tags": []}) == []
+
+
+def test_a_bridged_post_mentions_the_real_keys_its_tags_list():
+    real = "ab" * 32
+    tags = [["p", NPUB_HEX], ["p", real]]
+    bridged = tags + [["proxy", "https://mastodon.example/users/a/statuses/1", "activitypub"]]
+    assert mentioned_pubkeys({"content": f"nostr:{NPUB} hi", "tags": bridged}) == [real]
+    assert mentioned_pubkeys({"content": f"nostr:{NPUB} hi", "tags": tags}) == [NPUB_HEX]

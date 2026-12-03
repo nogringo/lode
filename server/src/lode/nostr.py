@@ -68,3 +68,79 @@ def replace_key(kind: int, pubkey: str, tags: list) -> str | None:
         d = next((t[1] for t in tags if len(t) > 1 and t[0] == "d"), "")
         return f"{kind}:{pubkey}:{d}"
     return None
+
+
+_PROFILE_REFERENCE = re.compile(r"nostr:((?:npub|nprofile)1[02-9ac-hj-np-z]+)")
+_BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+_BECH32_GENERATOR = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+
+
+def mentioned_pubkeys(event: dict) -> list[str]:
+    """The hex pubkeys an event's content references as nostr:npub or nostr:nprofile (NIP-27), in order, without
+    repeats."""
+    decoded = (_profile_pubkey(match[1]) for match in _PROFILE_REFERENCE.finditer(event["content"]))
+    shown = list(dict.fromkeys(pubkey for pubkey in decoded if pubkey))
+    bridged = _bridged_mentions(event["tags"], shown)
+    return [bridged.get(pubkey, pubkey) for pubkey in shown]
+
+
+def _bridged_mentions(tags: list, shown: list[str]) -> dict[str, str]:
+    """Mostr writes, for each person a bridged ActivityPub post mentions, a key nobody signs with, then lists their
+    real keys after those in `p` tags, in the same order."""
+    if not any(len(t) > 2 and t[0] == "proxy" and t[2] == "activitypub" for t in tags):
+        return {}
+    tagged = [t[1] for t in tags if len(t) > 1 and t[0] == "p"]
+    if not shown or len(tagged) != 2 * len(shown) or tagged[: len(shown)] != shown:
+        return {}
+    return dict(zip(shown, tagged[len(shown) :]))
+
+
+def _profile_pubkey(entity: str) -> str | None:
+    decoded = _bech32_decode(entity)
+    if decoded is None:
+        return None
+    prefix, data = decoded
+    if prefix == "npub":
+        return data.hex() if len(data) == 32 else None
+    # An nprofile is TLV: its pubkey is the 32-byte value of type 0.
+    i = 0
+    while i + 2 <= len(data):
+        kind, length = data[i], data[i + 1]
+        if kind == 0 and length == 32 and i + 34 <= len(data):
+            return data[i + 2 : i + 34].hex()
+        i += 2 + length
+    return None
+
+
+def _bech32_decode(text: str) -> tuple[str, bytes] | None:
+    prefix, _, rest = text.rpartition("1")
+    if not prefix or len(rest) < 6:
+        return None
+    values = [_BECH32.find(c) for c in rest]
+    if -1 in values:
+        return None
+    expanded = [ord(c) >> 5 for c in prefix] + [0] + [ord(c) & 31 for c in prefix]
+    if _bech32_polymod(expanded + values) != 1:
+        return None
+    acc = bits = 0
+    data = bytearray()
+    for value in values[:-6]:
+        acc = ((acc << 5) | value) & 0xFFF
+        bits += 5
+        if bits >= 8:
+            bits -= 8
+            data.append((acc >> bits) & 0xFF)
+    if bits >= 5 or (acc << (8 - bits)) & 0xFF:
+        return None
+    return prefix, bytes(data)
+
+
+def _bech32_polymod(values: list[int]) -> int:
+    checksum = 1
+    for value in values:
+        top = checksum >> 25
+        checksum = (checksum & 0x1FFFFFF) << 5 ^ value
+        for i, generator in enumerate(_BECH32_GENERATOR):
+            if (top >> i) & 1:
+                checksum ^= generator
+    return checksum

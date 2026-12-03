@@ -5,13 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import '../feed/note_content.dart';
 import '../feed/note_view.dart';
 import '../l10n/app_localizations.dart';
+import '../nostr/profile.dart';
 
 /// A NIP-23 article's Markdown, in white on the app's black.
 class MarkdownView extends StatefulWidget {
-  const MarkdownView({super.key, required this.markdown, this.fontSize = 17});
+  const MarkdownView({
+    super.key,
+    required this.markdown,
+    this.fontSize = 17,
+    this.mentioned = const {},
+  });
 
   final String markdown;
   final double fontSize;
+
+  /// Profiles of the people [markdown] may mention, by pubkey.
+  final Map<String, Profile> mentioned;
 
   @override
   State<MarkdownView> createState() => _MarkdownViewState();
@@ -71,7 +80,9 @@ class _MarkdownViewState extends State<MarkdownView> {
     final widgets = <Widget>[];
     final inline = <md.Node>[];
     void endParagraph() {
-      final text = inline.map((node) => _plain(node.textContent)).join();
+      final text = inline
+          .map((node) => _plain(node.textContent, widget.mentioned))
+          .join();
       if (text.trim().isNotEmpty) {
         widgets.add(_spaced(Text.rich(TextSpan(children: _spans(inline)))));
       }
@@ -277,7 +288,9 @@ class _MarkdownViewState extends State<MarkdownView> {
   ];
 
   InlineSpan _span(md.Node node) {
-    if (node is! md.Element) return TextSpan(text: _plain(node.textContent));
+    if (node is! md.Element) {
+      return TextSpan(text: _plain(node.textContent, widget.mentioned));
+    }
     final children = _spans(node.children ?? const []);
     return switch (node.tag) {
       'br' => const TextSpan(text: '\n'),
@@ -306,7 +319,7 @@ class _MarkdownViewState extends State<MarkdownView> {
   // A span's recognizer only catches taps on its own text, so the label is
   // flattened into it.
   InlineSpan _link(md.Element link) {
-    final label = _plain(link.textContent);
+    final label = _plain(link.textContent, widget.mentioned);
     final url = Uri.tryParse(link.attributes['href'] ?? '');
     if (url == null || !url.hasScheme) return TextSpan(text: label);
     return TextSpan(
@@ -367,12 +380,13 @@ const _entities = {
 };
 
 /// A soft line break is a space; HTML is dropped, but for its line breaks.
-String _plain(String text) {
+String _plain(String text, Map<String, Profile> mentioned) {
   var plain = shortReferences(
     text
         .replaceAll('\n', ' ')
         .replaceAll(_lineBreakTag, '\n')
         .replaceAll(_htmlTag, ''),
+    mentioned,
   );
   for (final MapEntry(key: entity, value: character) in _entities.entries) {
     plain = plain.replaceAll(entity, character);

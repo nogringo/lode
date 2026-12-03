@@ -68,7 +68,10 @@ class ArticleScreen extends StatelessWidget {
               ],
               AuthorRow(item: item, likes: likes, onTap: onAuthorTap),
               const Divider(color: Colors.white24, height: 32),
-              MarkdownView(markdown: item.event.content),
+              MarkdownView(
+                markdown: item.event.content,
+                mentioned: item.mentioned,
+              ),
             ],
           ),
         ),

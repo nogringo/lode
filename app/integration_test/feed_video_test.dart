@@ -52,6 +52,7 @@ void main() {
             api: api,
             languages: const ['en'],
             settings: settings,
+            metadataOf: (_) async => null,
           ),
           likes: likes,
           settings: settings,

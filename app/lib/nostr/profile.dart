@@ -47,3 +47,21 @@ class Profile {
     }
   }
 }
+
+/// The profiles [metadataOf] finds for [pubkeys], asked all at once.
+Future<Map<String, Profile>> profilesOf(
+  Iterable<String> pubkeys,
+  Future<Nip01Event?> Function(String pubkey) metadataOf,
+) async {
+  final profiles = <String, Profile>{};
+  await [
+    for (final pubkey in pubkeys)
+      metadataOf(pubkey).then((event) {
+        if (event == null) return;
+        if (Profile.tryFromEvent(event) case final profile?) {
+          profiles[pubkey] = profile;
+        }
+      }),
+  ].wait;
+  return profiles;
+}
