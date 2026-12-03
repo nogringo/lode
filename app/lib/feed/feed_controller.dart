@@ -3,6 +3,7 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 import '../api/lode_api.dart';
 import '../config.dart';
 import '../controller.dart';
+import '../nostr/profile.dart';
 import 'note_content.dart';
 import 'view_tracker.dart';
 

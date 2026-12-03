@@ -50,5 +50,7 @@
       }
     }
   },
-  "readArticle": "Read the article"
+  "readArticle": "Read the article",
+  "authorHasNoNotes": "No notes found on this author's relays.",
+  "copy": "Copy"
 }

@@ -32,16 +32,19 @@ class NoteView extends StatelessWidget {
     required this.item,
     required this.videos,
     required this.likes,
+    this.onAuthorTap,
   });
 
   final FeedItem item;
   final VideoPool<MediaKitPlayer> videos;
   final Likes likes;
+  final ValueChanged<FeedItem>? onAuthorTap;
 
   void _openArticle(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => ArticleScreen(item: item, likes: likes),
+        builder: (context) =>
+            ArticleScreen(item: item, likes: likes, onAuthorTap: onAuthorTap),
       ),
     );
   }
@@ -49,7 +52,7 @@ class NoteView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = item.content.media;
-    final author = AuthorRow(item: item, likes: likes);
+    final author = AuthorRow(item: item, likes: likes, onTap: onAuthorTap);
     final onReadArticle = item.content.isArticle
         ? () => _openArticle(context)
         : null;
@@ -100,12 +103,13 @@ class NoteView extends StatelessWidget {
             ] else
               SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                  // Clears the button the screen keeps in its top corner.
+                  padding: const EdgeInsets.fromLTRB(24, 64, 24, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: _FittedText(
+                        child: FittedText(
                           content: item.content,
                           onReadArticle: onReadArticle,
                         ),
@@ -125,19 +129,30 @@ class NoteView extends StatelessWidget {
 
 const _lineHeight = 1.3;
 
-/// Short notes get large type; long ones fill the screen and open in full.
-class _FittedText extends StatelessWidget {
-  const _FittedText({required this.content, this.onReadArticle});
+/// [content] filling the space it is given, and opening in full when longer.
+/// Without a [fontSize], short notes get large type.
+class FittedText extends StatelessWidget {
+  const FittedText({
+    super.key,
+    required this.content,
+    this.fontSize,
+    this.alignment = AlignmentDirectional.centerStart,
+    this.onReadArticle,
+  });
 
   final NoteContent content;
+  final double? fontSize;
+  final AlignmentGeometry alignment;
   final VoidCallback? onReadArticle;
 
-  double get _fontSize => switch (content.plainText.length) {
-    <= 80 => 30,
-    <= 200 => 24,
-    <= 500 => 20,
-    _ => 17,
-  };
+  double get _fontSize =>
+      fontSize ??
+      switch (content.plainText.length) {
+        <= 80 => 30,
+        <= 200 => 24,
+        <= 500 => 20,
+        _ => 17,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +163,7 @@ class _FittedText extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         Widget text(int lines) => Align(
-          alignment: AlignmentDirectional.centerStart,
+          alignment: alignment,
           child: _NoteText(
             content: content,
             fontSize: fontSize,
@@ -178,8 +193,6 @@ class _FittedText extends StatelessWidget {
   }
 }
 
-/// [content] cut at [maxLines], with a button to read it all when it is
-/// longer, or always when it opens an article.
 /// [content] cut at [maxLines], with a button to read it all when it is
 /// longer, or always when it opens an article.
 class TruncatedText extends StatelessWidget {
@@ -360,10 +373,18 @@ class _NoteTextState extends State<_NoteText> {
 
 /// Who wrote [item] and when, and the heart that likes it.
 class AuthorRow extends StatelessWidget {
-  const AuthorRow({super.key, required this.item, required this.likes});
+  const AuthorRow({
+    super.key,
+    required this.item,
+    required this.likes,
+    this.onTap,
+  });
 
   final FeedItem item;
   final Likes likes;
+
+  /// Opens the author, when set.
+  final ValueChanged<FeedItem>? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -373,7 +394,8 @@ class AuthorRow extends StatelessWidget {
     final name = profile?.name ?? '${npub.substring(0, 12)}...';
     final color = Color(StringColor.fromHex(pubkey).argb);
     final picture = Uri.tryParse(profile?.picture ?? '');
-    return Row(
+    final onTap = this.onTap;
+    final who = Row(
       children: [
         CircleAvatar(
           radius: 18,
@@ -384,19 +406,35 @@ class AuthorRow extends StatelessWidget {
           child: Text(name.characters.first.toUpperCase()),
         ),
         const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+    return Row(
+      children: [
         Expanded(
           child: Row(
             children: [
               Flexible(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: onTap == null
+                    ? who
+                    : Semantics(
+                        button: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onTap(item),
+                          child: who,
+                        ),
+                      ),
               ),
               const SizedBox(width: 8),
               Text(

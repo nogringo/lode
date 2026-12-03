@@ -8,10 +8,16 @@ import 'markdown_view.dart';
 
 /// A NIP-23 article in full: the feed only shows its summary.
 class ArticleScreen extends StatelessWidget {
-  const ArticleScreen({super.key, required this.item, required this.likes});
+  const ArticleScreen({
+    super.key,
+    required this.item,
+    required this.likes,
+    this.onAuthorTap,
+  });
 
   final FeedItem item;
   final Likes likes;
+  final ValueChanged<FeedItem>? onAuthorTap;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +66,7 @@ class ArticleScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
               ],
-              AuthorRow(item: item, likes: likes),
+              AuthorRow(item: item, likes: likes, onTap: onAuthorTap),
               const Divider(color: Colors.white24, height: 32),
               MarkdownView(markdown: item.event.content),
             ],

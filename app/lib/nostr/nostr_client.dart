@@ -5,6 +5,11 @@ import 'package:dostr_core/dostr_core.dart';
 import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+
+import '../profile/author_controller.dart';
+import 'nip05.dart';
+import 'notes.dart';
 
 // Relays the Lode server reads, so the ranking learns from what the viewer does.
 final _lodeRelays = [
@@ -14,22 +19,23 @@ final _lodeRelays = [
   'wss://relay.snort.social',
 ].map(RelayUrl.parse).toList();
 
-const _inboxBatch = 4;
+const _relayBatch = 4;
 
-class NostrClient {
-  NostrClient()
+class NostrClient implements AuthorSource {
+  NostrClient({http.Client? client})
     : relays = RelayManager(
         nostrTransportFactory: webSocketTransportFactory(
           compressionEnabled: false,
         ),
-      ) {
-    _publishes = RelayPublishes(relayManager: relays);
-    _nip65 = Nip65Fetcher(
-      reqs: RelayReqs(
-        relayManager: relays,
-        eventVerifier: const Bip340EventVerifier(),
       ),
+      _client = client ?? http.Client() {
+    _publishes = RelayPublishes(relayManager: relays);
+    _reqs = RelayReqs(
+      relayManager: relays,
+      eventVerifier: const Bip340EventVerifier(),
     );
+    _nip65 = Nip65Fetcher(reqs: _reqs);
+    _metadata = MetadataFetcher(reqs: _reqs, nip65Fetcher: _nip65);
     // The system cuts sockets in the background, sooner or later.
     _lifecycle = AppLifecycleListener(
       onPause: () => unawaited(relays.suspend()),
@@ -38,8 +44,11 @@ class NostrClient {
   }
 
   final RelayManager relays;
+  final http.Client _client;
   late final RelayPublishes _publishes;
+  late final RelayReqs _reqs;
   late final Nip65Fetcher _nip65;
+  late final MetadataFetcher _metadata;
   late final AppLifecycleListener _lifecycle;
 
   /// Sends [event] to Lode's relays, and to the read relays of [recipient]
@@ -50,7 +59,7 @@ class NostrClient {
       if (recipient != null)
         _inboxOf(recipient).then(
           (inbox) => publishInTurn(
-            usableInbox(inbox),
+            usableRelays(inbox),
             (batch) => _publish(event, batch),
           ),
         ),
@@ -80,15 +89,61 @@ class NostrClient {
     return false;
   }
 
-  Future<List<RelayUrl>> _inboxOf(String pubkey) async {
+  Future<List<RelayUrl>> _inboxOf(String pubkey) =>
+      _relaysOf(pubkey, readRelaysOf);
+
+  Future<List<RelayUrl>> _relaysOf(
+    String pubkey,
+    List<RelayUrl> Function(Nip01Event relayList) pick,
+  ) async {
     try {
       final relayList = await _nip65.fetch(pubkey);
-      return relayList == null ? const [] : readRelaysOf(relayList);
+      return relayList == null ? const [] : pick(relayList);
     } catch (error) {
       if (kDebugMode) debugPrint('nostr: no NIP-65 list for $pubkey: $error');
       return const [];
     }
   }
+
+  @override
+  Future<Nip01Event?> metadataOf(String pubkey) async {
+    try {
+      return await _metadata.fetch(pubkey);
+    } catch (error) {
+      if (kDebugMode) debugPrint('nostr: no profile for $pubkey: $error');
+      return null;
+    }
+  }
+
+  /// The latest content of [pubkey], from a few of their write relays
+  /// (NIP-65) and Lode's.
+  @override
+  Future<List<Nip01Event>> notesOf(String pubkey, {int limit = 50}) async {
+    final outbox = usableRelays(await _relaysOf(pubkey, writeRelaysOf));
+    final filter = Filter(authors: [pubkey], kinds: contentKinds, limit: limit);
+    final notes = <String, Nip01Event>{};
+    try {
+      final req = _reqs.req(
+        relays: {
+          for (final url in [...outbox.take(_relayBatch), ..._lodeRelays])
+            url: [filter],
+        },
+        name: 'notes of $pubkey',
+        timeout: const Duration(seconds: 6),
+      );
+      await for (final RelayReqEvent(:event) in req.events) {
+        if (event.pubkey == pubkey) notes[event.id] = event;
+      }
+    } catch (error) {
+      if (kDebugMode) debugPrint('nostr: notes of $pubkey: $error');
+    }
+    return notes.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  @override
+  Future<bool> verifyNip05(String address, String pubkey) =>
+      nip05Names(address, pubkey, _client);
 
   Future<void> dispose() async {
     _lifecycle.dispose();
@@ -96,11 +151,11 @@ class NostrClient {
   }
 }
 
-/// The relays of [inbox] worth trying, in their order. Lode's relays already
-/// get every event, a phone has no Tor, and release builds refuse cleartext.
+/// The relays of a NIP-65 list worth trying, in their order. Lode's relays are
+/// always asked, a phone has no Tor, and release builds refuse cleartext.
 @visibleForTesting
-List<RelayUrl> usableInbox(Iterable<RelayUrl> inbox) => [
-  for (final url in inbox)
+List<RelayUrl> usableRelays(Iterable<RelayUrl> relayList) => [
+  for (final url in relayList)
     if (!_lodeRelays.contains(url) && _isWssOutsideTor(url)) url,
 ];
 
@@ -115,7 +170,7 @@ bool _isWssOutsideTor(RelayUrl url) {
 Future<bool> publishInTurn(
   List<RelayUrl> urls,
   Future<bool> Function(Iterable<RelayUrl> batch) publish, {
-  int batch = _inboxBatch,
+  int batch = _relayBatch,
 }) async {
   for (var start = 0; start < urls.length; start += batch) {
     if (await publish(urls.skip(start).take(batch))) return true;

@@ -4,6 +4,7 @@ import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:dostr_signer/dostr_signer.dart';
 import 'package:http/http.dart' as http;
 
+import '../nostr/profile.dart';
 import 'nip98.dart';
 
 class LodeApiException implements Exception {
@@ -19,32 +20,6 @@ class LodeApiException implements Exception {
   String toString() => 'LodeApiException($statusCode, $body)';
 }
 
-class Profile {
-  const Profile({this.name, this.picture});
-
-  final String? name;
-  final String? picture;
-
-  static Profile? tryFromEvent(Object? json) {
-    final event = Nip01Event.tryFromJson(json);
-    if (event == null) return null;
-    try {
-      final content = jsonDecode(event.content);
-      if (content is! Map) return null;
-      String? text(String key) => switch (content[key]) {
-        final String value when value.trim().isNotEmpty => value.trim(),
-        _ => null,
-      };
-      return Profile(
-        name: text('display_name') ?? text('name'),
-        picture: text('picture'),
-      );
-    } on FormatException {
-      return null;
-    }
-  }
-}
-
 class FeedPage {
   const FeedPage({required this.events, required this.profiles});
 
@@ -58,7 +33,7 @@ class FeedPage {
     profiles: {
       for (final MapEntry(:key, :value)
           in (json['profiles'] as Map<String, dynamic>).entries)
-        key: ?Profile.tryFromEvent(value),
+        key: ?Profile.tryFromJson(value),
     },
   );
 }

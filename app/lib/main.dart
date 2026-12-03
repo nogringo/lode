@@ -11,6 +11,7 @@ import 'feed/disk_image.dart';
 import 'feed/feed_controller.dart';
 import 'feed/feed_screen.dart';
 import 'feed/likes.dart';
+import 'feed/note_pager.dart';
 import 'hot_restart.dart';
 import 'identity.dart';
 import 'l10n/app_localizations.dart';
@@ -40,20 +41,27 @@ Future<void> main() async {
     LodeApp(
       controller: FeedController(api: api, languages: languages),
       likes: likes,
+      nostr: nostr,
     ),
   );
 }
 
 class LodeApp extends StatelessWidget {
-  const LodeApp({super.key, required this.controller, required this.likes});
+  const LodeApp({
+    super.key,
+    required this.controller,
+    required this.likes,
+    required this.nostr,
+  });
 
   final FeedController controller;
   final Likes likes;
+  final NostrClient nostr;
 
   @override
   Widget build(BuildContext context) {
     return LodeMaterialApp(
-      home: FeedScreen(controller: controller, likes: likes),
+      home: FeedScreen(controller: controller, likes: likes, authors: nostr),
     );
   }
 }
@@ -77,6 +85,7 @@ class LodeMaterialApp extends StatelessWidget {
         ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
+      navigatorObservers: [pagerRoutes],
       home: home,
     );
   }

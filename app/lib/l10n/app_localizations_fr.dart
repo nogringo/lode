@@ -74,4 +74,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get readArticle => 'Lire l\'article';
+
+  @override
+  String get authorHasNoNotes =>
+      'Aucune note trouvée sur les relais de cet auteur.';
+
+  @override
+  String get copy => 'Copier';
 }

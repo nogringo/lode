@@ -194,6 +194,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read the article'**
   String get readArticle;
+
+  /// No description provided for @authorHasNoNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes found on this author\'s relays.'**
+  String get authorHasNoNotes;
+
+  /// No description provided for @copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copy;
 }
 
 class _AppLocalizationsDelegate

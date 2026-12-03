@@ -25,6 +25,7 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
   final _pausedByViewer = <Uri>{};
   Uri? _current;
   bool _hidden = false;
+  bool _covered = false;
 
   P? playerFor(Uri url) {
     for (final MapEntry(key: player, value: loaded) in _urls.entries) {
@@ -74,9 +75,19 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
     _apply();
   }
 
+  /// Another screen is on top: nothing plays until it goes, whatever the app
+  /// does meanwhile.
+  set covered(bool value) {
+    _covered = value;
+    _apply();
+  }
+
   void _apply() {
     for (final MapEntry(key: player, value: url) in _urls.entries) {
-      if (url == _current && !_hidden && !_pausedByViewer.contains(url)) {
+      if (url == _current &&
+          !_hidden &&
+          !_covered &&
+          !_pausedByViewer.contains(url)) {
         player.play();
       } else {
         player.pause();

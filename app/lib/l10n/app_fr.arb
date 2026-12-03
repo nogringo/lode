@@ -15,5 +15,7 @@
   "linkOpenFailed": "Impossible d'ouvrir le lien.",
   "monthsAgo": "{count} mois",
   "yearsAgo": "{count, plural, =1{1 an} other{{count} ans}}",
-  "readArticle": "Lire l'article"
+  "readArticle": "Lire l'article",
+  "authorHasNoNotes": "Aucune note trouvée sur les relais de cet auteur.",
+  "copy": "Copier"
 }

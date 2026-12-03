@@ -2,17 +2,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/lode_api.dart';
 import '../l10n/app_localizations.dart';
+import '../profile/author_controller.dart';
+import '../profile/profile_screen.dart';
 import 'feed_controller.dart';
 import 'likes.dart';
-import 'note_content.dart';
-import 'note_view.dart';
-import 'video_pool.dart';
+import 'note_pager.dart';
 
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key, required this.controller, required this.likes});
+  const FeedScreen({
+    super.key,
+    required this.controller,
+    required this.likes,
+    required this.authors,
+  });
 
   final FeedController controller;
   final Likes likes;
+  final AuthorSource authors;
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
@@ -20,11 +26,6 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   late final AppLifecycleListener _lifecycle;
-  final _videos = VideoPool<MediaKitPlayer>(MediaKitPlayer.new);
-  int _page = 0;
-
-  // The first image of the notes just below, decoded before they show.
-  static const _precacheAhead = 2;
 
   FeedController get controller => widget.controller;
 
@@ -32,68 +33,29 @@ class _FeedScreenState extends State<FeedScreen> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onHide: () {
-        _videos.hide();
-        controller.onHidden();
-      },
-      onShow: () {
-        _videos.show();
-        controller.onShown();
-      },
+      onHide: () => controller.onHidden(),
+      onShow: controller.onShown,
     );
-    // A page that was loading may turn into a video under the viewer's eyes.
-    controller.addListener(_focusVideos);
     controller.loadMore();
   }
 
   @override
   void dispose() {
-    controller.removeListener(_focusVideos);
     _lifecycle.dispose();
-    _videos.dispose();
     super.dispose();
   }
 
-  Uri? _videoAt(int index) {
-    final items = controller.items;
-    if (index < 0 || index >= items.length) return null;
-    return items[index].content.media
-        .where((m) => m.type == MediaType.video)
-        .firstOrNull
-        ?.url;
-  }
-
-  void _focusVideos() {
-    _videos.focus(_videoAt(_page), [
-      ?_videoAt(_page + 1),
-      ?_videoAt(_page - 1),
-    ]);
-  }
-
-  void _onPageChanged(int index) {
-    _page = index;
-    controller.onPageShown(index);
-    _focusVideos();
-    final items = controller.items;
-    for (
-      var i = index + 1;
-      i <= index + _precacheAhead && i < items.length;
-      i++
-    ) {
-      final still = items[i].content.media
-          .map(
-            (m) => switch (m.type) {
-              MediaType.image => m.url,
-              MediaType.youTube => m.poster,
-              MediaType.video => null,
-            },
-          )
-          .nonNulls
-          .firstOrNull;
-      if (still != null) {
-        precacheImage(feedImage(context, still), context, onError: (_, _) {});
-      }
-    }
+  void _openAuthor(FeedItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ProfileScreen(
+          pubkey: item.event.pubkey,
+          profile: item.profile,
+          source: widget.authors,
+          likes: widget.likes,
+        ),
+      ),
+    );
   }
 
   @override
@@ -103,20 +65,15 @@ class _FeedScreenState extends State<FeedScreen> {
       body: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          final items = controller.items;
-          if (items.isEmpty) return _Status(controller: controller);
-          return PageView.builder(
-            scrollDirection: Axis.vertical,
-            onPageChanged: _onPageChanged,
-            itemCount: items.length + 1,
-            itemBuilder: (context, index) => index < items.length
-                ? NoteView(
-                    key: ValueKey(items[index].event.id),
-                    item: items[index],
-                    videos: _videos,
-                    likes: widget.likes,
-                  )
-                : _Status(controller: controller),
+          if (controller.items.isEmpty) {
+            return _Status(controller: controller);
+          }
+          return NotePager(
+            items: controller.items,
+            likes: widget.likes,
+            footer: _Status(controller: controller),
+            onPageShown: controller.onPageShown,
+            onAuthorTap: _openAuthor,
           );
         },
       ),

@@ -68,4 +68,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readArticle => 'Read the article';
+
+  @override
+  String get authorHasNoNotes => 'No notes found on this author\'s relays.';
+
+  @override
+  String get copy => 'Copy';
 }

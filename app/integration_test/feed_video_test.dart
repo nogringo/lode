@@ -8,8 +8,10 @@ import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:lode/api/lode_api.dart';
 import 'package:lode/feed/feed_controller.dart';
+import 'package:lode/feed/feed_screen.dart';
 import 'package:lode/feed/likes.dart';
 import 'package:lode/main.dart';
+import 'package:lode/nostr/nostr_client.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -41,9 +43,12 @@ void main() {
     );
     final likes = Likes(signer: signer, send: (_, {recipient}) async => true);
     await tester.pumpWidget(
-      LodeApp(
-        controller: FeedController(api: api, languages: const ['en']),
-        likes: likes,
+      LodeMaterialApp(
+        home: FeedScreen(
+          controller: FeedController(api: api, languages: const ['en']),
+          likes: likes,
+          authors: NostrClient(),
+        ),
       ),
     );
 

@@ -5,7 +5,7 @@ import 'package:lode/nostr/nostr_client.dart';
 List<RelayUrl> urls(List<String> raw) => raw.map(RelayUrl.parse).toList();
 
 void main() {
-  test('the inbox skips Lode relays, Tor and cleartext relays, in order', () {
+  test('relay lists skip Lode relays, Tor and cleartext relays, in order', () {
     final inbox = urls([
       'wss://a.example',
       'wss://relay.primal.net',
@@ -15,7 +15,7 @@ void main() {
       'wss://d.example',
     ]);
 
-    expect(usableInbox(inbox), urls(['wss://a.example', 'wss://d.example']));
+    expect(usableRelays(inbox), urls(['wss://a.example', 'wss://d.example']));
   });
 
   group('publishInTurn', () {
