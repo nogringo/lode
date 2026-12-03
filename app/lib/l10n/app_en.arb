@@ -30,7 +30,7 @@
     }
   },
   "like": "Like",
-  "likeFailed": "Couldn't reach Nostr. Try again.",
+  "nostrUnreachable": "Couldn't reach Nostr. Try again.",
   "watchOnYouTube": "Watch on YouTube",
   "openFailed": "Couldn't open the video.",
   "linkOpenFailed": "Couldn't open the link.",
@@ -85,5 +85,54 @@
   "backupSuggestionTitle": "Keep your account",
   "backupSuggestionBody": "Lode made you a Nostr account to publish your likes. Back up its key to find it again on another phone.",
   "later": "Later",
-  "backUp": "Back up"
+  "backUp": "Back up",
+  "mute": "Mute",
+  "unmute": "Unmute",
+  "videoPosition": "Video position",
+  "share": "Share",
+  "moreActions": "More",
+  "notInterested": "Not interested",
+  "report": "Report",
+  "block": "Block {name}",
+  "@block": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "unblock": "Unblock {name}",
+  "@unblock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportTitle": "Why report this note?",
+  "reportSpam": "Spam or scam",
+  "reportNudity": "Nudity or sexual content",
+  "reportProfanity": "Hate or insults",
+  "reportIllegal": "Illegal content",
+  "reportImpersonation": "Impersonation",
+  "reportMalware": "Malware",
+  "reportOther": "Something else",
+  "dismissedNote": "You won't see this note again.",
+  "reportedNote": "Thanks. This note is reported and hidden.",
+  "blockedAuthor": "You won't see {name} anymore.",
+  "@blockedAuthor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "undo": "Undo",
+  "follow": "Follow",
+  "following": "Following",
+  "blockedAuthors": "Blocked authors",
+  "blockedAuthorsHint": "Their notes never show",
+  "noBlockedAuthors": "You haven't blocked anyone.",
+  "unblockShort": "Unblock",
+  "blockShort": "Block"
 }

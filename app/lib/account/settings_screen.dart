@@ -2,23 +2,29 @@ import 'package:material_ui/material_ui.dart';
 
 import '../identity.dart';
 import '../l10n/app_localizations.dart';
+import '../profile/author_controller.dart';
 import '../settings.dart';
+import '../viewer.dart';
 import 'backup_screen.dart';
+import 'blocked_screen.dart';
 import 'restore_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
-    required this.settings,
+    required this.viewer,
     required this.identity,
+    required this.authors,
   });
 
-  final Settings settings;
+  final Viewer viewer;
   final Identity identity;
+  final AuthorSource authors;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final settings = viewer.settings;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settings)),
       body: ListenableBuilder(
@@ -30,6 +36,19 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(l10n.sensitiveContentHint),
               value: settings.sensitive,
               onChanged: (value) => settings.sensitive = value,
+            ),
+            ListTile(
+              leading: const Icon(Icons.block),
+              title: Text(l10n.blockedAuthors),
+              subtitle: Text(l10n.blockedAuthorsHint),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => BlockedScreen(
+                    blocked: viewer.moderation.blocked,
+                    authors: authors,
+                  ),
+                ),
+              ),
             ),
             const Divider(),
             ListTile(

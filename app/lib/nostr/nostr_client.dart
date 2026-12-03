@@ -19,6 +19,10 @@ final _lodeRelays = [
   'wss://relay.snort.social',
 ].map(RelayUrl.parse).toList();
 
+/// Relays to name in a link to a note: the Lode server reads them, so most of
+/// what it serves is there.
+List<String> get relayHints => _lodeRelays.take(2).toList();
+
 const _relayBatch = 4;
 
 class NostrClient implements AuthorSource {
@@ -50,12 +54,18 @@ class NostrClient implements AuthorSource {
   late final Nip65Fetcher _nip65;
   late final MetadataFetcher _metadata;
   late final AppLifecycleListener _lifecycle;
+  final _lists = <int, OutboxFetcher>{};
 
-  /// Sends [event] to Lode's relays, and to the read relays of [recipient]
-  /// (NIP-65) once they are known. True as soon as one relay accepts it.
+  /// Sends [event] to Lode's relays, and to the write relays of its author
+  /// and the read relays of [recipient] (NIP-65) once they are known. True as
+  /// soon as one relay accepts it.
   Future<bool> send(Nip01Event event, {String? recipient}) {
     return _anyTrue([
       _publish(event, _lodeRelays),
+      _relaysOf(
+        event.pubkey,
+        writeRelaysOf,
+      ).then((outbox) => _publish(event, usableRelays(outbox))),
       if (recipient != null)
         _inboxOf(recipient).then(
           (inbox) => publishInTurn(
@@ -104,6 +114,21 @@ class NostrClient implements AuthorSource {
       return const [];
     }
   }
+
+  /// The newest [kind] list of [pubkey], from their write relays (NIP-65),
+  /// indexers and Lode's relays, asked again on each call.
+  Future<EventLookup> listOf(int kind, String pubkey) => _lists
+      .putIfAbsent(
+        kind,
+        () => OutboxFetcher(
+          reqs: _reqs,
+          kind: kind,
+          nip65Fetcher: _nip65,
+          relays: {...defaultIndexerRelays, ..._lodeRelays}.toList(),
+          maxAge: Duration.zero,
+        ),
+      )
+      .lookup(pubkey);
 
   @override
   Future<Nip01Event?> metadataOf(String pubkey) async {

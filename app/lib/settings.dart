@@ -7,6 +7,7 @@ class Settings extends Controller {
     this._sensitive = false,
     this._backupOffered = false,
     this._backedUp = false,
+    this._muted = false,
   });
 
   static Future<Settings> load(JsonFile file) async {
@@ -17,6 +18,7 @@ class Settings extends Controller {
       sensitive: flag('sensitive'),
       backupOffered: flag('backupOffered'),
       backedUp: flag('backedUp'),
+      muted: flag('muted'),
     );
   }
 
@@ -25,6 +27,7 @@ class Settings extends Controller {
   bool _sensitive;
   bool _backupOffered;
   bool _backedUp;
+  bool _muted;
 
   /// Whether the viewer asked to see content marked sensitive.
   bool get sensitive => _sensitive;
@@ -38,6 +41,10 @@ class Settings extends Controller {
   bool get backedUp => _backedUp;
   set backedUp(bool value) => _set(() => _backedUp = value);
 
+  /// Whether videos play without sound.
+  bool get muted => _muted;
+  set muted(bool value) => _set(() => _muted = value);
+
   void _set(void Function() change) {
     change();
     update();
@@ -45,6 +52,7 @@ class Settings extends Controller {
       'sensitive': _sensitive,
       'backupOffered': _backupOffered,
       'backedUp': _backedUp,
+      'muted': _muted,
     }).ignore();
   }
 }

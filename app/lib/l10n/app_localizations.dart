@@ -153,11 +153,11 @@ abstract class AppLocalizations {
   /// **'Like'**
   String get like;
 
-  /// No description provided for @likeFailed.
+  /// No description provided for @nostrUnreachable.
   ///
   /// In en, this message translates to:
   /// **'Couldn\'t reach Nostr. Try again.'**
-  String get likeFailed;
+  String get nostrUnreachable;
 
   /// No description provided for @watchOnYouTube.
   ///
@@ -404,6 +404,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Back up'**
   String get backUp;
+
+  /// No description provided for @mute.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get mute;
+
+  /// No description provided for @unmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get unmute;
+
+  /// No description provided for @videoPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Video position'**
+  String get videoPosition;
+
+  /// No description provided for @share.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get share;
+
+  /// No description provided for @moreActions.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get moreActions;
+
+  /// No description provided for @notInterested.
+  ///
+  /// In en, this message translates to:
+  /// **'Not interested'**
+  String get notInterested;
+
+  /// No description provided for @report.
+  ///
+  /// In en, this message translates to:
+  /// **'Report'**
+  String get report;
+
+  /// No description provided for @block.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {name}'**
+  String block(String name);
+
+  /// No description provided for @unblock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock {name}'**
+  String unblock(String name);
+
+  /// No description provided for @reportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Why report this note?'**
+  String get reportTitle;
+
+  /// No description provided for @reportSpam.
+  ///
+  /// In en, this message translates to:
+  /// **'Spam or scam'**
+  String get reportSpam;
+
+  /// No description provided for @reportNudity.
+  ///
+  /// In en, this message translates to:
+  /// **'Nudity or sexual content'**
+  String get reportNudity;
+
+  /// No description provided for @reportProfanity.
+  ///
+  /// In en, this message translates to:
+  /// **'Hate or insults'**
+  String get reportProfanity;
+
+  /// No description provided for @reportIllegal.
+  ///
+  /// In en, this message translates to:
+  /// **'Illegal content'**
+  String get reportIllegal;
+
+  /// No description provided for @reportImpersonation.
+  ///
+  /// In en, this message translates to:
+  /// **'Impersonation'**
+  String get reportImpersonation;
+
+  /// No description provided for @reportMalware.
+  ///
+  /// In en, this message translates to:
+  /// **'Malware'**
+  String get reportMalware;
+
+  /// No description provided for @reportOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Something else'**
+  String get reportOther;
+
+  /// No description provided for @dismissedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'You won\'t see this note again.'**
+  String get dismissedNote;
+
+  /// No description provided for @reportedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Thanks. This note is reported and hidden.'**
+  String get reportedNote;
+
+  /// No description provided for @blockedAuthor.
+  ///
+  /// In en, this message translates to:
+  /// **'You won\'t see {name} anymore.'**
+  String blockedAuthor(String name);
+
+  /// No description provided for @undo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get undo;
+
+  /// No description provided for @follow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow'**
+  String get follow;
+
+  /// No description provided for @following.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get following;
+
+  /// No description provided for @blockedAuthors.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked authors'**
+  String get blockedAuthors;
+
+  /// No description provided for @blockedAuthorsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Their notes never show'**
+  String get blockedAuthorsHint;
+
+  /// No description provided for @noBlockedAuthors.
+  ///
+  /// In en, this message translates to:
+  /// **'You haven\'t blocked anyone.'**
+  String get noBlockedAuthors;
+
+  /// No description provided for @unblockShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get unblockShort;
+
+  /// No description provided for @blockShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Block'**
+  String get blockShort;
 }
 
 class _AppLocalizationsDelegate

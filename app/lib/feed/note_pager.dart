@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../viewer.dart';
 import 'feed_controller.dart';
-import 'likes.dart';
 import 'note_content.dart';
 import 'note_view.dart';
 import 'video_pool.dart';
@@ -15,15 +15,16 @@ class NotePager extends StatefulWidget {
   const NotePager({
     super.key,
     required this.items,
-    required this.likes,
+    required this.viewer,
     this.header,
     this.footer,
     this.onPageShown,
     this.onAuthorTap,
+    this.onDismiss,
   });
 
   final List<FeedItem> items;
-  final Likes likes;
+  final Viewer viewer;
 
   /// A page before the notes.
   final Widget? header;
@@ -36,6 +37,9 @@ class NotePager extends StatefulWidget {
   final ValueChanged<int>? onPageShown;
 
   final ValueChanged<FeedItem>? onAuthorTap;
+
+  /// Offered in each note's menu when set: the viewer is not interested.
+  final ValueChanged<FeedItem>? onDismiss;
 
   @override
   State<NotePager> createState() => _NotePagerState();
@@ -55,6 +59,10 @@ class _NotePagerState extends State<NotePager> with RouteAware {
   void initState() {
     super.initState();
     _index = -_offset;
+    final Viewer(:settings, :moderation) = widget.viewer;
+    _videos.muted = settings.muted;
+    settings.addListener(_applySound);
+    moderation.addListener(_focusVideos);
     _lifecycle = AppLifecycleListener(
       onHide: _videos.hide,
       onShow: _videos.show,
@@ -87,15 +95,23 @@ class _NotePagerState extends State<NotePager> with RouteAware {
 
   @override
   void dispose() {
+    widget.viewer.settings.removeListener(_applySound);
+    widget.viewer.moderation.removeListener(_focusVideos);
     pagerRoutes.unsubscribe(this);
     _lifecycle.dispose();
     _videos.dispose();
     super.dispose();
   }
 
+  void _applySound() => _videos.muted = widget.viewer.settings.muted;
+
+  // A hidden note plays nothing.
   Uri? _videoAt(int index) {
     final items = widget.items;
     if (index < 0 || index >= items.length) return null;
+    if (widget.viewer.moderation.hidden(items[index].event) != null) {
+      return null;
+    }
     return items[index].content.media
         .where((m) => m.type == MediaType.video)
         .firstOrNull
@@ -151,8 +167,9 @@ class _NotePagerState extends State<NotePager> with RouteAware {
           key: ValueKey(items[index].event.id),
           item: items[index],
           videos: _videos,
-          likes: widget.likes,
+          viewer: widget.viewer,
           onAuthorTap: widget.onAuthorTap,
+          onDismiss: widget.onDismiss,
         );
       },
     );

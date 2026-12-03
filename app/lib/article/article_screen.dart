@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../feed/feed_controller.dart';
-import '../feed/likes.dart';
+import '../feed/image_viewer.dart';
 import '../feed/note_content.dart';
 import '../feed/note_view.dart';
+import '../viewer.dart';
 import 'markdown_view.dart';
 
 /// A NIP-23 article in full: the feed only shows its summary.
@@ -11,12 +12,12 @@ class ArticleScreen extends StatelessWidget {
   const ArticleScreen({
     super.key,
     required this.item,
-    required this.likes,
+    required this.viewer,
     this.onAuthorTap,
   });
 
   final FeedItem item;
-  final Likes likes;
+  final Viewer viewer;
   final ValueChanged<FeedItem>? onAuthorTap;
 
   @override
@@ -44,12 +45,15 @@ class ArticleScreen extends StatelessWidget {
                 child: BackButton(color: Colors.white),
               ),
               if (cover != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image(
-                    image: feedImage(context, cover.url),
-                    fit: BoxFit.fitWidth,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                GestureDetector(
+                  onTap: () => openImages(context, [cover.url]),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image(
+                      image: feedImage(context, cover.url),
+                      fit: BoxFit.fitWidth,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -66,7 +70,7 @@ class ArticleScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
               ],
-              AuthorRow(item: item, likes: likes, onTap: onAuthorTap),
+              AuthorRow(item: item, viewer: viewer, onTap: onAuthorTap),
               const Divider(color: Colors.white24, height: 32),
               MarkdownView(
                 markdown: item.event.content,

@@ -34,10 +34,12 @@ void main() {
     expect(settings.sensitive, isFalse);
     settings
       ..sensitive = true
-      ..backedUp = true;
+      ..backedUp = true
+      ..muted = true;
     final reloaded = await Settings.load(settings.file!);
     expect(reloaded.sensitive, isTrue);
     expect(reloaded.backedUp, isTrue);
+    expect(reloaded.muted, isTrue);
     expect(reloaded.backupOffered, isFalse);
   });
 }

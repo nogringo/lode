@@ -32,6 +32,17 @@ void main() {
     expect(view.duration, const Duration(seconds: 2));
   });
 
+  test('a dismissed note ends its view, marked so', () {
+    tracker.show('a');
+    now = now.add(const Duration(seconds: 4));
+    tracker.dismiss('a');
+    final view = tracker.pending.single;
+    expect(view.id, 'a');
+    expect(view.duration, const Duration(seconds: 4));
+    expect(view.toJson()['dismissed'], isTrue);
+    expect(tracker.showing, isFalse);
+  });
+
   test('time spent outside the app does not count', () {
     tracker.show('a');
     now = now.add(const Duration(seconds: 1));

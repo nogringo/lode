@@ -9,6 +9,7 @@ import 'package:lode/feed/feed_screen.dart';
 import 'package:lode/feed/likes.dart';
 import 'package:lode/identity.dart';
 import 'package:lode/settings.dart';
+import 'package:lode/viewer.dart';
 
 import 'support.dart';
 
@@ -16,6 +17,7 @@ void main() {
   late List<Uri> requests;
   late Settings settings;
   late FeedController controller;
+  late Viewer viewer;
   late Likes likes;
 
   final notes = [
@@ -28,7 +30,8 @@ void main() {
     requests = [];
     settings = Settings();
     final signer = newSigner();
-    likes = likesThatGoOut(signer);
+    viewer = viewerForTests(signer: signer, settings: settings);
+    likes = viewer.likes;
     controller = FeedController(
       api: LodeApi(
         server: Uri.parse('http://lode.test'),
@@ -48,6 +51,7 @@ void main() {
       ),
       languages: const ['en'],
       settings: settings,
+      moderation: viewer.moderation,
       metadataOf: (_) async => null,
     );
   });
@@ -56,8 +60,7 @@ void main() {
     tester,
     FeedScreen(
       controller: controller,
-      likes: likes,
-      settings: settings,
+      viewer: viewer,
       identity: Identity(newSigner()),
       authors: FakeAuthors(notes: [noteBy(alice, 'Older note by Alice')]),
     ),

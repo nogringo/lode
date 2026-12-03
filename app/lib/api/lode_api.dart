@@ -40,16 +40,25 @@ class FeedPage {
 
 /// How long a note stayed on screen, from the moment it appeared.
 class View {
-  const View({required this.id, required this.at, required this.duration});
+  const View({
+    required this.id,
+    required this.at,
+    required this.duration,
+    this.dismissed = false,
+  });
 
   final String id;
   final DateTime at;
   final Duration duration;
 
+  /// Whether the viewer said they are not interested in the note.
+  final bool dismissed;
+
   Map<String, Object> toJson() => {
     'id': id,
     'at': at.millisecondsSinceEpoch ~/ 1000,
     'ms': duration.inMilliseconds,
+    if (dismissed) 'dismissed': true,
   };
 }
 

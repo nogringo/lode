@@ -1,12 +1,12 @@
-import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lode/feed/feed_controller.dart';
-import 'package:lode/feed/likes.dart';
 import 'package:lode/feed/note_view.dart';
 import 'package:lode/feed/video_pool.dart';
 import 'package:lode/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support.dart';
 
 Future<void> showNote(
   WidgetTester tester,
@@ -29,10 +29,7 @@ Future<void> showNote(
         body: NoteView(
           item: FeedItem(note, null),
           videos: VideoPool<MediaKitPlayer>(MediaKitPlayer.new),
-          likes: Likes(
-            signer: Bip340Signer(Bip340.generateKeyPair().privateKey),
-            send: (event, {recipient}) async => true,
-          ),
+          viewer: viewerForTests(),
         ),
       ),
     ),

@@ -8,6 +8,7 @@ abstract interface class PoolPlayer {
   void open(Uri url, {required bool play});
   void play();
   void pause();
+  set muted(bool value);
   void dispose();
 }
 
@@ -26,6 +27,7 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
   Uri? _current;
   bool _hidden = false;
   bool _covered = false;
+  bool _muted = false;
 
   P? playerFor(Uri url) {
     for (final MapEntry(key: player, value: loaded) in _urls.entries) {
@@ -46,7 +48,9 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
     var reassigned = false;
     for (final url in wanted) {
       if (playerFor(url) != null) continue;
-      final player = free.isNotEmpty ? free.removeLast() : _create();
+      final player = free.isNotEmpty
+          ? free.removeLast()
+          : (_create()..muted = _muted);
       _urls[player] = url;
       player.open(url, play: false);
       reassigned = true;
@@ -80,6 +84,14 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
   set covered(bool value) {
     _covered = value;
     _apply();
+  }
+
+  /// Whether every video plays without sound.
+  set muted(bool value) {
+    _muted = value;
+    for (final player in _urls.keys) {
+      player.muted = value;
+    }
   }
 
   void _apply() {
@@ -131,6 +143,9 @@ class MediaKitPlayer implements PoolPlayer {
 
   @override
   void pause() => unawaited(player.pause());
+
+  @override
+  set muted(bool value) => unawaited(player.setVolume(value ? 0 : 100));
 
   @override
   void dispose() => unawaited(player.dispose());

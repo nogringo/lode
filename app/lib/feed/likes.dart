@@ -3,12 +3,8 @@ import 'package:dostr_signer/dostr_signer.dart';
 
 import '../controller.dart';
 import '../nostr/reactions.dart' as reactions;
+import '../nostr/send.dart';
 import '../storage.dart';
-
-typedef SendEvent = Future<bool> Function(
-  Nip01Event event, {
-  String? recipient,
-});
 
 /// The viewer's likes, shown at once, taken back when no relay accepts them,
 /// and kept across launches.

@@ -25,11 +25,33 @@ class ViewTracker {
 
   bool get showing => _current != null;
 
+  /// The note on screen, or null.
+  String? get current => _current;
+
   /// The note now on screen, or null when none is.
   void show(String? id) {
     _close();
     _current = id;
     _since = id == null ? null : _now();
+    if (_pending.length >= batchSize) flush();
+  }
+
+  /// The viewer is not interested in [id]: its view ends now, marked so.
+  void dismiss(String id) {
+    final now = _now();
+    final since = id == _current ? _since : null;
+    _pending.add(
+      View(
+        id: id,
+        at: since ?? now,
+        duration: since == null ? Duration.zero : now.difference(since),
+        dismissed: true,
+      ),
+    );
+    if (id == _current) {
+      _current = null;
+      _since = null;
+    }
     if (_pending.length >= batchSize) flush();
   }
 

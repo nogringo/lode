@@ -24,7 +24,7 @@ void main() {
       body: NoteView(
         item: item,
         videos: VideoPool<MediaKitPlayer>(MediaKitPlayer.new),
-        likes: likesThatGoOut(),
+        viewer: viewerForTests(),
       ),
     ),
   );

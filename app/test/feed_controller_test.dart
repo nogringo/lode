@@ -39,6 +39,7 @@ void main() {
       ),
       languages: const [],
       settings: Settings(),
+      moderation: viewerForTests().moderation,
       metadataOf: (pubkey) async {
         asked.add(pubkey);
         return profileOf(pubkey, {'name': names[pubkey]!});

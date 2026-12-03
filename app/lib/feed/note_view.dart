@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_string_color/dostr_string_color.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +7,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../article/article_screen.dart';
 import '../l10n/app_localizations.dart';
+import '../nostr/profile.dart';
+import '../viewer.dart';
 import 'age.dart';
 import 'disk_image.dart';
 import 'feed_controller.dart';
 import 'feed_video.dart';
-import 'likes.dart';
+import 'image_viewer.dart';
+import 'note_actions.dart';
 import 'note_content.dart';
 import 'video_pool.dart';
 
@@ -31,40 +33,70 @@ class NoteView extends StatelessWidget {
     super.key,
     required this.item,
     required this.videos,
-    required this.likes,
+    required this.viewer,
     this.onAuthorTap,
+    this.onDismiss,
   });
 
   final FeedItem item;
   final VideoPool<MediaKitPlayer> videos;
-  final Likes likes;
+  final Viewer viewer;
   final ValueChanged<FeedItem>? onAuthorTap;
+
+  /// Offered in the note's menu when set: the viewer is not interested.
+  final ValueChanged<FeedItem>? onDismiss;
 
   void _openArticle(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) =>
-            ArticleScreen(item: item, likes: likes, onAuthorTap: onAuthorTap),
+            ArticleScreen(item: item, viewer: viewer, onAuthorTap: onAuthorTap),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final moderation = viewer.moderation;
+    return ListenableBuilder(
+      listenable: moderation,
+      builder: (context, _) => switch (moderation.hidden(item.event)) {
+        final why? => HiddenNote(item: item, why: why, viewer: viewer),
+        null => _note(context),
+      },
+    );
+  }
+
+  Widget _note(BuildContext context) {
     final media = item.content.media;
-    final author = AuthorRow(item: item, likes: likes, onTap: onAuthorTap);
+    final video = media.where((m) => m.type == MediaType.video).firstOrNull;
+    final images = [
+      for (final m in media)
+        if (m.type == MediaType.image) m.url,
+    ];
+    final author = AuthorRow(
+      item: item,
+      viewer: viewer,
+      onTap: onAuthorTap,
+      onDismiss: onDismiss,
+    );
     final onReadArticle = item.content.isArticle
         ? () => _openArticle(context)
         : null;
     return GestureDetector(
-      onDoubleTap: () => _send(context, likes.like(item.event)),
+      onDoubleTap: () => warnIfUnsent(context, viewer.likes.like(item.event)),
       child: ColoredBox(
         color: Colors.black,
         child: Stack(
           fit: StackFit.expand,
           children: [
             if (media.isNotEmpty) ...[
-              _MediaGallery(media: media, videos: videos),
+              _MediaGallery(
+                media: media,
+                videos: videos,
+                onImageTap: (url) =>
+                    openImages(context, images, index: images.indexOf(url)),
+              ),
               Align(
                 alignment: Alignment.bottomCenter,
                 child: DecoratedBox(
@@ -94,6 +126,12 @@ class NoteView extends StatelessWidget {
                               onReadArticle: onReadArticle,
                             ),
                           ],
+                          if (video != null)
+                            VideoControls(
+                              url: video.url,
+                              pool: videos,
+                              settings: viewer.settings,
+                            ),
                         ],
                       ),
                     ),
@@ -371,40 +409,34 @@ class _NoteTextState extends State<_NoteText> {
   }
 }
 
-/// Who wrote [item] and when, and the heart that likes it.
+/// Who wrote [item] and when, and what the viewer can do about it.
 class AuthorRow extends StatelessWidget {
   const AuthorRow({
     super.key,
     required this.item,
-    required this.likes,
+    required this.viewer,
     this.onTap,
+    this.onDismiss,
   });
 
   final FeedItem item;
-  final Likes likes;
+  final Viewer viewer;
 
   /// Opens the author, when set.
   final ValueChanged<FeedItem>? onTap;
+
+  /// Offered in the note's menu when set: the viewer is not interested.
+  final ValueChanged<FeedItem>? onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final pubkey = item.event.pubkey;
     final profile = item.profile;
-    final npub = Npub(pubkey).encode();
-    final name = profile?.name ?? '${npub.substring(0, 12)}...';
-    final color = Color(StringColor.fromHex(pubkey).argb);
-    final picture = Uri.tryParse(profile?.picture ?? '');
+    final name = displayName(pubkey, profile);
     final onTap = this.onTap;
     final who = Row(
       children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: color,
-          foregroundImage: picture != null && picture.hasScheme
-              ? feedImage(context, picture)
-              : null,
-          child: Text(name.characters.first.toUpperCase()),
-        ),
+        AuthorAvatar(pubkey: pubkey, profile: profile),
         const SizedBox(width: 10),
         Flexible(
           child: Text(
@@ -444,31 +476,38 @@ class AuthorRow extends StatelessWidget {
             ],
           ),
         ),
-        ListenableBuilder(
-          listenable: likes,
-          builder: (context, _) {
-            final liked = likes.isLiked(item.event.id);
-            return IconButton(
-              tooltip: AppLocalizations.of(context).like,
-              onPressed: () => _send(context, likes.toggle(item.event)),
-              icon: Icon(
-                liked ? Icons.favorite : Icons.favorite_border,
-                color: liked ? Colors.redAccent : Colors.white,
-                size: 30,
-              ),
-            );
-          },
-        ),
+        NoteActions(item: item, viewer: viewer, onDismiss: onDismiss),
       ],
     );
   }
 }
 
-/// The heart changes at once; only a like that reached no relay says so.
-Future<void> _send(BuildContext context, Future<bool> sending) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final failed = AppLocalizations.of(context).likeFailed;
-  if (!await sending) messenger.showSnackBar(SnackBar(content: Text(failed)));
+/// The picture of [pubkey], or the first letter of their name on a color of
+/// their own.
+class AuthorAvatar extends StatelessWidget {
+  const AuthorAvatar({
+    super.key,
+    required this.pubkey,
+    required this.profile,
+    this.radius = 18,
+  });
+
+  final String pubkey;
+  final Profile? profile;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = Uri.tryParse(profile?.picture ?? '');
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: Color(StringColor.fromHex(pubkey).argb),
+      foregroundImage: picture != null && picture.hasScheme
+          ? feedImage(context, picture)
+          : null,
+      child: Text(displayName(pubkey, profile).characters.first.toUpperCase()),
+    );
+  }
 }
 
 String _age(BuildContext context, int createdAt) {
@@ -486,10 +525,15 @@ String _age(BuildContext context, int createdAt) {
 }
 
 class _MediaGallery extends StatefulWidget {
-  const _MediaGallery({required this.media, required this.videos});
+  const _MediaGallery({
+    required this.media,
+    required this.videos,
+    required this.onImageTap,
+  });
 
   final List<Media> media;
   final VideoPool<MediaKitPlayer> videos;
+  final ValueChanged<Uri> onImageTap;
 
   @override
   State<_MediaGallery> createState() => _MediaGalleryState();
@@ -502,7 +546,11 @@ class _MediaGalleryState extends State<_MediaGallery> {
   Widget build(BuildContext context) {
     final media = widget.media;
     if (media.length == 1) {
-      return _MediaView(media: media.first, videos: widget.videos);
+      return _MediaView(
+        media: media.first,
+        videos: widget.videos,
+        onImageTap: widget.onImageTap,
+      );
     }
     return Stack(
       fit: StackFit.expand,
@@ -510,8 +558,11 @@ class _MediaGalleryState extends State<_MediaGallery> {
         PageView.builder(
           itemCount: media.length,
           onPageChanged: (page) => setState(() => _page = page),
-          itemBuilder: (context, index) =>
-              _MediaView(media: media[index], videos: widget.videos),
+          itemBuilder: (context, index) => _MediaView(
+            media: media[index],
+            videos: widget.videos,
+            onImageTap: widget.onImageTap,
+          ),
         ),
         SafeArea(
           child: Align(
@@ -543,25 +594,34 @@ class _MediaGalleryState extends State<_MediaGallery> {
 }
 
 class _MediaView extends StatelessWidget {
-  const _MediaView({required this.media, required this.videos});
+  const _MediaView({
+    required this.media,
+    required this.videos,
+    required this.onImageTap,
+  });
 
   final Media media;
   final VideoPool<MediaKitPlayer> videos;
+  final ValueChanged<Uri> onImageTap;
 
   @override
   Widget build(BuildContext context) {
     return switch (media.type) {
-      MediaType.image => Image(
-        image: feedImage(context, media.url),
-        fit: BoxFit.contain,
-        loadingBuilder: (context, child, progress) => progress == null
-            ? child
-            : const Center(child: CircularProgressIndicator()),
-        errorBuilder: (_, _, _) => const Center(
-          child: Icon(
-            Icons.broken_image_outlined,
-            color: Colors.white54,
-            size: 48,
+      MediaType.image => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onImageTap(media.url),
+        child: Image(
+          image: feedImage(context, media.url),
+          fit: BoxFit.contain,
+          loadingBuilder: (context, child, progress) => progress == null
+              ? child
+              : const Center(child: CircularProgressIndicator()),
+          errorBuilder: (_, _, _) => const Center(
+            child: Icon(
+              Icons.broken_image_outlined,
+              color: Colors.white54,
+              size: 48,
+            ),
           ),
         ),
       ),

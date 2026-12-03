@@ -5,6 +5,7 @@ import '../config.dart';
 import '../controller.dart';
 import '../nostr/profile.dart';
 import '../settings.dart';
+import 'moderation.dart';
 import 'note_content.dart';
 import 'view_tracker.dart';
 
@@ -32,15 +33,18 @@ class FeedController extends Controller {
     required this.api,
     required this.languages,
     required this.settings,
+    required this.moderation,
     required this.metadataOf,
     ViewTracker? tracker,
   }) {
     this.tracker = tracker ?? ViewTracker(send: api.sendViews);
+    moderation.addListener(_onModeration);
   }
 
   final LodeApi api;
   final List<String> languages;
   final Settings settings;
+  final Moderation moderation;
 
   /// Where the profiles the server lacks are read, from relays.
   final Future<Nip01Event?> Function(String pubkey) metadataOf;
@@ -68,7 +72,7 @@ class FeedController extends Controller {
       );
       final added = [
         for (final event in page.events)
-          if (_ids.add(event.id))
+          if (_ids.add(event.id) && moderation.hidden(event) == null)
             FeedItem(
               event,
               page.profiles[event.pubkey],
@@ -80,8 +84,8 @@ class FeedController extends Controller {
       exhausted = page.events.isEmpty;
       // The page view reports page changes only: not the page it opens on, nor
       // a loading page that turns into a note under the viewer's eyes.
-      if (_page < items.length && !tracker.showing) {
-        tracker.show(items[_page].event.id);
+      if (_visibleAt(_page) case final id? when !tracker.showing) {
+        tracker.show(id);
       }
     } catch (e) {
       error = e;
@@ -111,8 +115,41 @@ class FeedController extends Controller {
 
   void onPageShown(int index) {
     _page = index;
-    tracker.show(index < items.length ? items[index].event.id : null);
-    if (index >= items.length - feedPrefetchDistance && !exhausted) loadMore();
+    tracker.show(_visibleAt(index));
+    _loadIfNearEnd();
+  }
+
+  /// The viewer is not interested in [item]: it hides, and its view tells
+  /// the server.
+  void dismiss(FeedItem item) {
+    tracker.dismiss(item.event.id);
+    moderation.dismiss(item.event);
+  }
+
+  void _loadIfNearEnd() {
+    if (_page >= items.length - feedPrefetchDistance && !exhausted) loadMore();
+  }
+
+  String? _visibleAt(int index) =>
+      index >= 0 &&
+          index < items.length &&
+          moderation.hidden(items[index].event) == null
+      ? items[index].event.id
+      : null;
+
+  /// Hidden notes leave the pages ahead. The one on screen and those behind
+  /// it stay in place, so the viewer does not jump to another note.
+  void _onModeration() {
+    final before = items.length;
+    for (var i = items.length - 1; i > _page; i--) {
+      if (moderation.hidden(items[i].event) != null) items.removeAt(i);
+    }
+    final visible = _visibleAt(_page);
+    if (tracker.current != visible) tracker.show(visible);
+    if (items.length != before) {
+      update();
+      _loadIfNearEnd();
+    }
   }
 
   Future<void> onHidden() async {
@@ -121,4 +158,10 @@ class FeedController extends Controller {
   }
 
   void onShown() => tracker.resume();
+
+  @override
+  void dispose() {
+    moderation.removeListener(_onModeration);
+    super.dispose();
+  }
 }

@@ -45,7 +45,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get like => 'J\'aime';
 
   @override
-  String get likeFailed => 'Impossible de joindre Nostr. Réessaie.';
+  String get nostrUnreachable => 'Impossible de joindre Nostr. Réessaie.';
 
   @override
   String get watchOnYouTube => 'Regarder sur YouTube';
@@ -188,4 +188,94 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get backUp => 'Sauvegarder';
+
+  @override
+  String get mute => 'Couper le son';
+
+  @override
+  String get unmute => 'Activer le son';
+
+  @override
+  String get videoPosition => 'Position dans la vidéo';
+
+  @override
+  String get share => 'Partager';
+
+  @override
+  String get moreActions => 'Plus d\'options';
+
+  @override
+  String get notInterested => 'Pas intéressé';
+
+  @override
+  String get report => 'Signaler';
+
+  @override
+  String block(String name) {
+    return 'Bloquer $name';
+  }
+
+  @override
+  String unblock(String name) {
+    return 'Débloquer $name';
+  }
+
+  @override
+  String get reportTitle => 'Pourquoi signaler cette note ?';
+
+  @override
+  String get reportSpam => 'Spam ou arnaque';
+
+  @override
+  String get reportNudity => 'Nudité ou contenu sexuel';
+
+  @override
+  String get reportProfanity => 'Haine ou insultes';
+
+  @override
+  String get reportIllegal => 'Contenu illégal';
+
+  @override
+  String get reportImpersonation => 'Usurpation d\'identité';
+
+  @override
+  String get reportMalware => 'Logiciel malveillant';
+
+  @override
+  String get reportOther => 'Autre chose';
+
+  @override
+  String get dismissedNote => 'Tu ne reverras plus cette note.';
+
+  @override
+  String get reportedNote => 'Merci, cette note est signalée et masquée.';
+
+  @override
+  String blockedAuthor(String name) {
+    return 'Tu ne verras plus $name.';
+  }
+
+  @override
+  String get undo => 'Annuler';
+
+  @override
+  String get follow => 'Suivre';
+
+  @override
+  String get following => 'Abonné';
+
+  @override
+  String get blockedAuthors => 'Auteurs bloqués';
+
+  @override
+  String get blockedAuthorsHint => 'Leurs notes ne s\'affichent jamais';
+
+  @override
+  String get noBlockedAuthors => 'Tu n\'as bloqué personne.';
+
+  @override
+  String get unblockShort => 'Débloquer';
+
+  @override
+  String get blockShort => 'Bloquer';
 }

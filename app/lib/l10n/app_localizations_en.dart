@@ -45,7 +45,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get like => 'Like';
 
   @override
-  String get likeFailed => 'Couldn\'t reach Nostr. Try again.';
+  String get nostrUnreachable => 'Couldn\'t reach Nostr. Try again.';
 
   @override
   String get watchOnYouTube => 'Watch on YouTube';
@@ -181,4 +181,94 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backUp => 'Back up';
+
+  @override
+  String get mute => 'Mute';
+
+  @override
+  String get unmute => 'Unmute';
+
+  @override
+  String get videoPosition => 'Video position';
+
+  @override
+  String get share => 'Share';
+
+  @override
+  String get moreActions => 'More';
+
+  @override
+  String get notInterested => 'Not interested';
+
+  @override
+  String get report => 'Report';
+
+  @override
+  String block(String name) {
+    return 'Block $name';
+  }
+
+  @override
+  String unblock(String name) {
+    return 'Unblock $name';
+  }
+
+  @override
+  String get reportTitle => 'Why report this note?';
+
+  @override
+  String get reportSpam => 'Spam or scam';
+
+  @override
+  String get reportNudity => 'Nudity or sexual content';
+
+  @override
+  String get reportProfanity => 'Hate or insults';
+
+  @override
+  String get reportIllegal => 'Illegal content';
+
+  @override
+  String get reportImpersonation => 'Impersonation';
+
+  @override
+  String get reportMalware => 'Malware';
+
+  @override
+  String get reportOther => 'Something else';
+
+  @override
+  String get dismissedNote => 'You won\'t see this note again.';
+
+  @override
+  String get reportedNote => 'Thanks. This note is reported and hidden.';
+
+  @override
+  String blockedAuthor(String name) {
+    return 'You won\'t see $name anymore.';
+  }
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String get follow => 'Follow';
+
+  @override
+  String get following => 'Following';
+
+  @override
+  String get blockedAuthors => 'Blocked authors';
+
+  @override
+  String get blockedAuthorsHint => 'Their notes never show';
+
+  @override
+  String get noBlockedAuthors => 'You haven\'t blocked anyone.';
+
+  @override
+  String get unblockShort => 'Unblock';
+
+  @override
+  String get blockShort => 'Block';
 }

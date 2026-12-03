@@ -9,6 +9,8 @@ class FakePlayer implements PoolPlayer {
 
   final opened = <Uri>[];
   bool playing = false;
+  @override
+  bool muted = false;
   bool disposed = false;
 
   @override
@@ -69,6 +71,16 @@ void main() {
     expect(pool.playerFor(video(1))!.playing, isFalse);
     pool.show();
     expect(pool.playerFor(video(1))!.playing, isTrue);
+  });
+
+  test('muting reaches the players there are and those to come', () {
+    pool.focus(video(1), []);
+    pool.muted = true;
+    expect(pool.playerFor(video(1))!.muted, isTrue);
+    pool.focus(video(1), [video(2)]);
+    expect(pool.playerFor(video(2))!.muted, isTrue);
+    pool.muted = false;
+    expect(pool.playerFor(video(1))!.muted, isFalse);
   });
 
   test('a note without video stops the one before it', () {

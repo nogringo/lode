@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
+import '../feed/image_viewer.dart';
 import '../feed/note_content.dart';
 import '../feed/note_view.dart';
 import '../l10n/app_localizations.dart';
@@ -271,13 +272,16 @@ class _MarkdownViewState extends State<MarkdownView> {
     final url = Uri.tryParse(image.attributes['src'] ?? '');
     if (url == null || !url.hasScheme) return const SizedBox.shrink();
     return _spaced(
-      ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image(
-          image: feedImage(context, url),
-          fit: BoxFit.fitWidth,
-          semanticLabel: image.attributes['alt'],
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      GestureDetector(
+        onTap: () => openImages(context, [url]),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image(
+            image: feedImage(context, url),
+            fit: BoxFit.fitWidth,
+            semanticLabel: image.attributes['alt'],
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
         ),
       ),
     );

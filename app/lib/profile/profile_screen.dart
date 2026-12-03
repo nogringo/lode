@@ -6,13 +6,15 @@ import 'package:dostr_string_color/dostr_string_color.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../feed/likes.dart';
+import '../account/people_list.dart';
+import '../feed/note_actions.dart';
 import '../feed/note_content.dart';
 import '../feed/note_pager.dart';
 import '../feed/note_view.dart';
 import '../l10n/app_localizations.dart';
 import '../nostr/nip05.dart';
 import '../nostr/profile.dart';
+import '../viewer.dart';
 import 'author_controller.dart';
 
 /// An author: who they are, then their latest notes, one per screen like the
@@ -22,16 +24,14 @@ class ProfileScreen extends StatefulWidget {
     super.key,
     required this.pubkey,
     required this.source,
-    required this.likes,
+    required this.viewer,
     this.profile,
-    this.showSensitive = false,
   });
 
   final String pubkey;
   final AuthorSource source;
-  final Likes likes;
+  final Viewer viewer;
   final Profile? profile;
-  final bool showSensitive;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -42,7 +42,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     pubkey: widget.pubkey,
     source: widget.source,
     profile: widget.profile,
-    showSensitive: widget.showSensitive,
+    showSensitive: widget.viewer.settings.sensitive,
   );
 
   @override
@@ -69,8 +69,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             listenable: _author,
             builder: (context, _) => NotePager(
               items: _author.notes,
-              likes: widget.likes,
-              header: _Header(author: _author),
+              viewer: widget.viewer,
+              header: _Header(author: _author, viewer: widget.viewer),
               footer: _author.loading
                   ? const Center(child: CircularProgressIndicator())
                   : _author.notes.isEmpty
@@ -99,16 +99,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.author});
+  const _Header({required this.author, required this.viewer});
 
   final AuthorController author;
+  final Viewer viewer;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final AuthorController(:pubkey, :profile) = author;
     final npub = Npub(pubkey).encode();
-    final name = profile?.name ?? '${npub.substring(0, 12)}...';
+    final name = displayName(pubkey, profile);
     final color = Color(StringColor.fromHex(pubkey).argb);
     final banner = _url(profile?.banner);
     final picture = _url(profile?.picture);
@@ -154,7 +155,24 @@ class _Header extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 52),
+          SizedBox(
+            height: 52,
+            child: pubkey == viewer.pubkey
+                ? null
+                : Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        top: 8,
+                        end: 20,
+                      ),
+                      child: _FollowButton(
+                        pubkey: pubkey,
+                        follows: viewer.follows,
+                      ),
+                    ),
+                  ),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
@@ -239,6 +257,27 @@ class _Header extends StatelessWidget {
       assumeHttps && !raw.contains('://') ? 'https://$raw' : raw,
     );
     return url != null && url.hasScheme && url.host.isNotEmpty ? url : null;
+  }
+}
+
+class _FollowButton extends StatelessWidget {
+  const _FollowButton({required this.pubkey, required this.follows});
+
+  final String pubkey;
+  final PeopleList follows;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: follows,
+      builder: (context, _) {
+        void toggle() => warnIfUnsent(context, follows.toggle(pubkey));
+        return follows.contains(pubkey)
+            ? OutlinedButton(onPressed: toggle, child: Text(l10n.following))
+            : FilledButton(onPressed: toggle, child: Text(l10n.follow));
+      },
+    );
   }
 }
 

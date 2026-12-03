@@ -1,12 +1,18 @@
 import 'dart:convert';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
+import 'package:dostr_fetchers/dostr_fetchers.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lode/account/people_list.dart';
 import 'package:lode/feed/likes.dart';
+import 'package:lode/feed/moderation.dart';
 import 'package:lode/main.dart';
+import 'package:lode/nostr/send.dart';
 import 'package:lode/profile/author_controller.dart';
+import 'package:lode/settings.dart';
+import 'package:lode/viewer.dart';
 import 'package:material_ui/material_ui.dart';
 
 final alice = 'a' * 64;
@@ -23,8 +29,33 @@ Nip01Event profileOf(String pubkey, Map<String, String> fields) =>
 
 Bip340Signer newSigner() => Bip340Signer(Bip340.generateKeyPair().privateKey);
 
-Likes likesThatGoOut([Bip340Signer? signer]) =>
-    Likes(signer: signer ?? newSigner(), send: (_, {recipient}) async => true);
+/// A viewer whose events all reach a relay, and who has no lists yet unless
+/// [lookUp] finds some.
+Viewer viewerForTests({
+  Bip340Signer? signer,
+  Settings? settings,
+  SendEvent? send,
+  LookUpList? lookUp,
+}) {
+  final key = signer ?? newSigner();
+  final sendEvent = send ?? (_, {recipient}) async => true;
+  PeopleList list(int kind) => PeopleList(
+    kind: kind,
+    signer: key,
+    lookUp: lookUp ?? (_, _) async => const EventNotFound(),
+    send: sendEvent,
+  );
+  return Viewer(
+    settings: settings ?? Settings(),
+    likes: Likes(signer: key, send: sendEvent),
+    follows: list(followListKind),
+    moderation: Moderation(
+      blocked: list(muteListKind),
+      signer: key,
+      send: sendEvent,
+    ),
+  );
+}
 
 class FakeAuthors implements AuthorSource {
   FakeAuthors({this.metadata, this.notes = const []});

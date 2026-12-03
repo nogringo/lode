@@ -33,9 +33,12 @@ CREATE TABLE IF NOT EXISTS views (
     event_id bytea NOT NULL,
     viewed_at timestamptz NOT NULL,
     dwell_ms integer NOT NULL,
+    dismissed boolean NOT NULL DEFAULT false,
     received_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (viewer, event_id, viewed_at)
 );
+-- for a table made before the column
+ALTER TABLE views ADD COLUMN IF NOT EXISTS dismissed boolean NOT NULL DEFAULT false;
 """
 
 # An item served but never viewed, because the viewer stopped scrolling, may come back after this long.
@@ -59,7 +62,7 @@ ON CONFLICT (viewer, event_id) DO UPDATE SET
     served_at = now(), position = excluded.position, score = excluded.score, sources = excluded.sources
 """
 RECORD_VIEW = """
-INSERT INTO views (viewer, event_id, viewed_at, dwell_ms) VALUES (%s, %s, %s, %s)
+INSERT INTO views (viewer, event_id, viewed_at, dwell_ms, dismissed) VALUES (%s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING
 """
 
@@ -102,7 +105,7 @@ class Store:
             cur.executemany(RECORD_SERVED, rows)
 
     def record_views(self, viewer: bytes, views: list["View"]) -> None:
-        rows = [(viewer, bytes.fromhex(v.id), datetime.fromtimestamp(v.at, UTC), v.ms) for v in views]
+        rows = [(viewer, bytes.fromhex(v.id), datetime.fromtimestamp(v.at, UTC), v.ms, v.dismissed) for v in views]
         with self.pool.connection() as conn, conn.cursor() as cur:
             cur.executemany(RECORD_VIEW, rows)
 
@@ -124,6 +127,7 @@ class View(BaseModel):
     id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
     at: int = Field(description="when the item appeared on screen, in Unix seconds")
     ms: int = Field(ge=0, le=86_400_000, description="how long it stayed on screen, in milliseconds")
+    dismissed: bool = Field(default=False, description="whether the viewer said they are not interested in it")
 
 
 class Views(BaseModel):

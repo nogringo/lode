@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dostr_nip01/dostr_nip01.dart';
+import 'package:dostr_nip19/dostr_nip19.dart';
 
 /// What an author's kind 0 says about them.
 class Profile {
@@ -47,6 +48,10 @@ class Profile {
     }
   }
 }
+
+/// The name [profile] gives [pubkey], or the start of its npub.
+String displayName(String pubkey, Profile? profile) =>
+    profile?.name ?? '${Npub(pubkey).encode().substring(0, 12)}...';
 
 /// The profiles [metadataOf] finds for [pubkeys], asked all at once.
 Future<Map<String, Profile>> profilesOf(

@@ -6,24 +6,21 @@ import '../identity.dart';
 import '../l10n/app_localizations.dart';
 import '../profile/author_controller.dart';
 import '../profile/profile_screen.dart';
-import '../settings.dart';
+import '../viewer.dart';
 import 'feed_controller.dart';
-import 'likes.dart';
 import 'note_pager.dart';
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({
     super.key,
     required this.controller,
-    required this.likes,
-    required this.settings,
+    required this.viewer,
     required this.identity,
     required this.authors,
   });
 
   final FeedController controller;
-  final Likes likes;
-  final Settings settings;
+  final Viewer viewer;
   final Identity identity;
   final AuthorSource authors;
 
@@ -45,19 +42,19 @@ class _FeedScreenState extends State<FeedScreen> {
       onHide: () => controller.onHidden(),
       onShow: controller.onShown,
     );
-    widget.likes.addListener(_suggestBackup);
+    widget.viewer.likes.addListener(_suggestBackup);
     controller.loadMore();
   }
 
   @override
   void dispose() {
-    widget.likes.removeListener(_suggestBackup);
+    widget.viewer.likes.removeListener(_suggestBackup);
     _lifecycle.dispose();
     super.dispose();
   }
 
   void _suggestBackup() {
-    final FeedScreen(:likes, :settings, :identity) = widget;
+    final FeedScreen(viewer: Viewer(:likes, :settings), :identity) = widget;
     if (!mounted ||
         likes.count < _likesBeforeBackup ||
         settings.backupOffered ||
@@ -79,8 +76,9 @@ class _FeedScreenState extends State<FeedScreen> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => SettingsScreen(
-          settings: widget.settings,
+          viewer: widget.viewer,
           identity: widget.identity,
+          authors: widget.authors,
         ),
       ),
     );
@@ -94,8 +92,7 @@ class _FeedScreenState extends State<FeedScreen> {
           pubkey: item.event.pubkey,
           profile: item.profile,
           source: widget.authors,
-          likes: widget.likes,
-          showSensitive: widget.settings.sensitive,
+          viewer: widget.viewer,
         ),
       ),
     );
@@ -116,10 +113,11 @@ class _FeedScreenState extends State<FeedScreen> {
               }
               return NotePager(
                 items: controller.items,
-                likes: widget.likes,
+                viewer: widget.viewer,
                 footer: _Status(controller: controller),
                 onPageShown: controller.onPageShown,
                 onAuthorTap: _openAuthor,
+                onDismiss: controller.dismiss,
               );
             },
           ),
