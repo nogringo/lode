@@ -7,11 +7,13 @@ import 'package:lode/api/lode_api.dart';
 import 'package:lode/feed/feed_controller.dart';
 import 'package:lode/feed/feed_screen.dart';
 import 'package:lode/feed/likes.dart';
+import 'package:lode/settings.dart';
 
 import 'support.dart';
 
 void main() {
   late List<Uri> requests;
+  late Settings settings;
   late FeedController controller;
   late Likes likes;
 
@@ -23,6 +25,7 @@ void main() {
 
   setUp(() {
     requests = [];
+    settings = Settings();
     final signer = newSigner();
     likes = likesThatGoOut(signer);
     controller = FeedController(
@@ -43,6 +46,7 @@ void main() {
         }),
       ),
       languages: const ['en'],
+      settings: settings,
     );
   });
 
@@ -51,9 +55,29 @@ void main() {
     FeedScreen(
       controller: controller,
       likes: likes,
+      settings: settings,
       authors: FakeAuthors(notes: [noteBy(alice, 'Older note by Alice')]),
     ),
   );
+
+  testWidgets('sensitive content is asked for once the viewer allows it', (
+    tester,
+  ) async {
+    await showFeed(tester);
+    expect(richText('First note'), findsOneWidget);
+    expect(requests.single.queryParameters, isNot(contains('sensitive')));
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sensitive content'));
+    await tester.pumpAndSettle();
+    expect(settings.sensitive, isTrue);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await controller.loadMore();
+    expect(requests.last.queryParameters['sensitive'], 'true');
+  });
 
   testWidgets('the author of a note opens on a tap', (tester) async {
     await showFeed(tester);

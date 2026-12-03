@@ -52,5 +52,8 @@
   },
   "readArticle": "Read the article",
   "authorHasNoNotes": "No notes found on this author's relays.",
-  "copy": "Copy"
+  "copy": "Copy",
+  "settings": "Settings",
+  "sensitiveContent": "Sensitive content",
+  "sensitiveContentHint": "Show what authors mark as sensitive, such as nudity."
 }

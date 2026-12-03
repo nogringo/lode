@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../account/settings_screen.dart';
 import '../api/lode_api.dart';
 import '../l10n/app_localizations.dart';
 import '../profile/author_controller.dart';
 import '../profile/profile_screen.dart';
+import '../settings.dart';
 import 'feed_controller.dart';
 import 'likes.dart';
 import 'note_pager.dart';
@@ -13,11 +15,13 @@ class FeedScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.likes,
+    required this.settings,
     required this.authors,
   });
 
   final FeedController controller;
   final Likes likes;
+  final Settings settings;
   final AuthorSource authors;
 
   @override
@@ -45,6 +49,17 @@ class _FeedScreenState extends State<FeedScreen> {
     super.dispose();
   }
 
+  // Time in the settings says nothing about the note under them.
+  Future<void> _openSettings() async {
+    controller.onHidden();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => SettingsScreen(settings: widget.settings),
+      ),
+    );
+    if (mounted) controller.onShown();
+  }
+
   void _openAuthor(FeedItem item) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -53,6 +68,7 @@ class _FeedScreenState extends State<FeedScreen> {
           profile: item.profile,
           source: widget.authors,
           likes: widget.likes,
+          showSensitive: widget.settings.sensitive,
         ),
       ),
     );
@@ -62,20 +78,42 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          if (controller.items.isEmpty) {
-            return _Status(controller: controller);
-          }
-          return NotePager(
-            items: controller.items,
-            likes: widget.likes,
-            footer: _Status(controller: controller),
-            onPageShown: controller.onPageShown,
-            onAuthorTap: _openAuthor,
-          );
-        },
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) {
+              if (controller.items.isEmpty) {
+                return _Status(controller: controller);
+              }
+              return NotePager(
+                items: controller.items,
+                likes: widget.likes,
+                footer: _Status(controller: controller),
+                onPageShown: controller.onPageShown,
+                onAuthorTap: _openAuthor,
+              );
+            },
+          ),
+          SafeArea(
+            child: Align(
+              alignment: AlignmentDirectional.topStart,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: IconButton(
+                  tooltip: AppLocalizations.of(context).settings,
+                  onPressed: _openSettings,
+                  icon: const Icon(
+                    Icons.tune,
+                    color: Colors.white,
+                    shadows: [Shadow(blurRadius: 8)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

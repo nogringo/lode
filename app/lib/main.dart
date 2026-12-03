@@ -16,6 +16,7 @@ import 'hot_restart.dart';
 import 'identity.dart';
 import 'l10n/app_localizations.dart';
 import 'nostr/nostr_client.dart';
+import 'settings.dart';
 import 'storage.dart';
 
 Future<void> main() async {
@@ -36,11 +37,19 @@ Future<void> main() async {
     file: JsonFile(File('$support/likes.json')),
   );
   await likes.load();
+  final settings = await Settings.load(
+    JsonFile(File('$support/settings.json')),
+  );
   ImageDiskCache.shared.prune().ignore();
   runApp(
     LodeApp(
-      controller: FeedController(api: api, languages: languages),
+      controller: FeedController(
+        api: api,
+        languages: languages,
+        settings: settings,
+      ),
       likes: likes,
+      settings: settings,
       nostr: nostr,
     ),
   );
@@ -51,17 +60,24 @@ class LodeApp extends StatelessWidget {
     super.key,
     required this.controller,
     required this.likes,
+    required this.settings,
     required this.nostr,
   });
 
   final FeedController controller;
   final Likes likes;
+  final Settings settings;
   final NostrClient nostr;
 
   @override
   Widget build(BuildContext context) {
     return LodeMaterialApp(
-      home: FeedScreen(controller: controller, likes: likes, authors: nostr),
+      home: FeedScreen(
+        controller: controller,
+        likes: likes,
+        settings: settings,
+        authors: nostr,
+      ),
     );
   }
 }

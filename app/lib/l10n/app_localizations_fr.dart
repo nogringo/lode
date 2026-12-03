@@ -81,4 +81,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get copy => 'Copier';
+
+  @override
+  String get settings => 'Réglages';
+
+  @override
+  String get sensitiveContent => 'Contenu sensible';
+
+  @override
+  String get sensitiveContentHint =>
+      'Montrer ce que les auteurs marquent comme sensible, comme la nudité.';
 }

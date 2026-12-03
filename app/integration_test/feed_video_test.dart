@@ -12,6 +12,7 @@ import 'package:lode/feed/feed_screen.dart';
 import 'package:lode/feed/likes.dart';
 import 'package:lode/main.dart';
 import 'package:lode/nostr/nostr_client.dart';
+import 'package:lode/settings.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -42,11 +43,17 @@ void main() {
       client: client,
     );
     final likes = Likes(signer: signer, send: (_, {recipient}) async => true);
+    final settings = Settings();
     await tester.pumpWidget(
       LodeMaterialApp(
         home: FeedScreen(
-          controller: FeedController(api: api, languages: const ['en']),
+          controller: FeedController(
+            api: api,
+            languages: const ['en'],
+            settings: settings,
+          ),
           likes: likes,
+          settings: settings,
           authors: NostrClient(),
         ),
       ),

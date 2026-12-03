@@ -17,5 +17,8 @@
   "yearsAgo": "{count, plural, =1{1 an} other{{count} ans}}",
   "readArticle": "Lire l'article",
   "authorHasNoNotes": "Aucune note trouvée sur les relais de cet auteur.",
-  "copy": "Copier"
+  "copy": "Copier",
+  "settings": "Réglages",
+  "sensitiveContent": "Contenu sensible",
+  "sensitiveContentHint": "Montrer ce que les auteurs marquent comme sensible, comme la nudité."
 }

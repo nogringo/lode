@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lode/settings.dart';
 import 'package:lode/storage.dart';
 
 void main() {
@@ -27,4 +28,12 @@ void main() {
       expect(await file('doc.json').read(), {'n': 2});
     },
   );
+
+  test('settings come back on the next launch', () async {
+    final settings = await Settings.load(file('settings.json'));
+    expect(settings.sensitive, isFalse);
+    settings.sensitive = true;
+    final reloaded = await Settings.load(settings.file!);
+    expect(reloaded.sensitive, isTrue);
+  });
 }

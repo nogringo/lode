@@ -4,6 +4,7 @@ import '../api/lode_api.dart';
 import '../config.dart';
 import '../controller.dart';
 import '../nostr/profile.dart';
+import '../settings.dart';
 import 'note_content.dart';
 import 'view_tracker.dart';
 
@@ -19,6 +20,7 @@ class FeedController extends Controller {
   FeedController({
     required this.api,
     required this.languages,
+    required this.settings,
     ViewTracker? tracker,
   }) {
     this.tracker = tracker ?? ViewTracker(send: api.sendViews);
@@ -26,6 +28,7 @@ class FeedController extends Controller {
 
   final LodeApi api;
   final List<String> languages;
+  final Settings settings;
   late final ViewTracker tracker;
 
   final items = <FeedItem>[];
@@ -43,7 +46,11 @@ class FeedController extends Controller {
     error = null;
     update();
     try {
-      final page = await api.feed(limit: feedPageSize, languages: languages);
+      final page = await api.feed(
+        limit: feedPageSize,
+        languages: languages,
+        sensitive: settings.sensitive,
+      );
       for (final event in page.events) {
         if (_ids.add(event.id)) {
           items.add(FeedItem(event, page.profiles[event.pubkey]));
