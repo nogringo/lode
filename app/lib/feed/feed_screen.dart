@@ -86,6 +86,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   void _openAuthor(FeedItem item) {
+    controller.onProfileOpened(item);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => ProfileScreen(
@@ -118,6 +119,8 @@ class _FeedScreenState extends State<FeedScreen> {
                 onPageShown: controller.onPageShown,
                 onAuthorTap: _openAuthor,
                 onDismiss: controller.dismiss,
+                onShared: controller.onShared,
+                onVideoPlayed: controller.onVideoPlayed,
               );
             },
           ),

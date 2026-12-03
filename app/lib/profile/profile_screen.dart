@@ -145,7 +145,7 @@ class _Header extends StatelessWidget {
                     backgroundColor: color,
                     foregroundImage: picture == null
                         ? null
-                        : feedImage(context, picture),
+                        : avatarImage(context, picture, 40),
                     child: Text(
                       name.characters.first.toUpperCase(),
                       style: const TextStyle(fontSize: 32),

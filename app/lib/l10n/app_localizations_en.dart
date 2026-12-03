@@ -271,4 +271,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get blockShort => 'Block';
+
+  @override
+  String get keyUnreadableTitle => 'Lode can\'t read your key';
+
+  @override
+  String get keyUnreadableBody =>
+      'This phone keeps your key, but it won\'t open right now. Try again. If it never works, you can start over with a new key.';
+
+  @override
+  String get keyUnreadableAgain => 'It didn\'t work. Try again in a moment.';
+
+  @override
+  String get startOver => 'Start over with a new key';
+
+  @override
+  String get startOverTitle => 'Start over with a new key?';
+
+  @override
+  String get startOverBody =>
+      'The current key will be erased from this phone. If you backed it up, you can restore it from the settings afterwards.';
+
+  @override
+  String get startOverConfirm => 'Start over';
 }

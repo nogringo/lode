@@ -34,7 +34,8 @@ void main() {
     expect(richText('A short summary.'), findsOneWidget);
     expect(richText('well past the summary'), findsNothing);
 
-    await tapInNote(tester, find.text('Read the article'));
+    await tester.tap(find.text('Read the article'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Deep dive'), findsOneWidget);
     expect(richText('Part one'), findsOneWidget);

@@ -10,19 +10,32 @@ abstract interface class PoolPlayer {
   void pause();
   set muted(bool value);
   void dispose();
+
+  /// Where the video is, each time it moves.
+  Stream<Duration> get positions;
+  Duration get length;
 }
+
+/// The video [url] on screen played [step] more, out of [length].
+typedef OnPlayed = void Function(Uri url, Duration step, Duration length);
 
 /// A few players for the video on screen and the ones a swipe away, so the
 /// next one is already loaded and the device never runs out of decoders.
 /// Players are reused rather than made per video: making and dropping them
 /// while scrolling is what makes video feeds stutter.
 class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
-  VideoPool(this._create, {this.size = 3});
+  VideoPool(this._create, {this.size = 3, this.onPlayed});
 
   final P Function() _create;
   final int size;
+  final OnPlayed? onPlayed;
+
+  // Longer moves are seeks or a new video, not playback.
+  static const _maxStep = Duration(seconds: 2);
 
   final _urls = <P, Uri>{};
+  final _positions = <P, Duration>{};
+  final _subscriptions = <StreamSubscription<Duration>>[];
   final _pausedByViewer = <Uri>{};
   Uri? _current;
   bool _hidden = false;
@@ -48,10 +61,9 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
     var reassigned = false;
     for (final url in wanted) {
       if (playerFor(url) != null) continue;
-      final player = free.isNotEmpty
-          ? free.removeLast()
-          : (_create()..muted = _muted);
+      final player = free.isNotEmpty ? free.removeLast() : _make();
       _urls[player] = url;
+      _positions.remove(player);
       player.open(url, play: false);
       reassigned = true;
     }
@@ -94,6 +106,25 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
     }
   }
 
+  P _make() {
+    final player = _create()..muted = _muted;
+    _subscriptions.add(
+      player.positions.listen((position) => _moved(player, position)),
+    );
+    return player;
+  }
+
+  void _moved(P player, Duration position) {
+    final previous = _positions[player];
+    _positions[player] = position;
+    final url = _urls[player];
+    if (previous == null || url == null || url != _current) return;
+    final step = position - previous;
+    if (step > Duration.zero && step <= _maxStep) {
+      onPlayed?.call(url, step, player.length);
+    }
+  }
+
   void _apply() {
     for (final MapEntry(key: player, value: url) in _urls.entries) {
       if (url == _current &&
@@ -109,6 +140,9 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
     for (final player in _urls.keys) {
       player.dispose();
     }
@@ -149,4 +183,10 @@ class MediaKitPlayer implements PoolPlayer {
 
   @override
   void dispose() => unawaited(player.dispose());
+
+  @override
+  Stream<Duration> get positions => player.stream.position;
+
+  @override
+  Duration get length => player.state.duration;
 }

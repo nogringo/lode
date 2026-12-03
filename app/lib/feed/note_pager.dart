@@ -21,6 +21,8 @@ class NotePager extends StatefulWidget {
     this.onPageShown,
     this.onAuthorTap,
     this.onDismiss,
+    this.onShared,
+    this.onVideoPlayed,
   });
 
   final List<FeedItem> items;
@@ -41,13 +43,22 @@ class NotePager extends StatefulWidget {
   /// Offered in each note's menu when set: the viewer is not interested.
   final ValueChanged<FeedItem>? onDismiss;
 
+  final ValueChanged<FeedItem>? onShared;
+
+  /// The video of the note on screen played some more, out of its length.
+  final void Function(FeedItem item, Duration step, Duration length)?
+  onVideoPlayed;
+
   @override
   State<NotePager> createState() => _NotePagerState();
 }
 
 class _NotePagerState extends State<NotePager> with RouteAware {
   late final AppLifecycleListener _lifecycle;
-  final _videos = VideoPool<MediaKitPlayer>(MediaKitPlayer.new);
+  late final _videos = VideoPool<MediaKitPlayer>(
+    MediaKitPlayer.new,
+    onPlayed: _onPlayed,
+  );
   int _index = 0;
 
   // The first image of the notes just below, decoded before they show.
@@ -118,6 +129,11 @@ class _NotePagerState extends State<NotePager> with RouteAware {
         ?.url;
   }
 
+  void _onPlayed(Uri url, Duration step, Duration length) {
+    if (_videoAt(_index) != url) return;
+    widget.onVideoPlayed?.call(widget.items[_index], step, length);
+  }
+
   void _focusVideos() {
     _videos.focus(_videoAt(_index), [
       ?_videoAt(_index + 1),
@@ -170,6 +186,7 @@ class _NotePagerState extends State<NotePager> with RouteAware {
           viewer: widget.viewer,
           onAuthorTap: widget.onAuthorTap,
           onDismiss: widget.onDismiss,
+          onShared: widget.onShared,
         );
       },
     );

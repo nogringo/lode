@@ -87,12 +87,16 @@ void main() {
 
   testWidgets('the author of a note opens on a tap', (tester) async {
     await showFeed(tester);
-    await tapInNote(tester, find.text('Alice'));
+    await tester.tap(find.text('Alice'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Alice'), findsOneWidget);
     await tester.fling(find.text('Alice'), const Offset(0, -600), 2000);
     await tester.pumpAndSettle();
     expect(richText('Older note by Alice'), findsOneWidget);
+
+    controller.tracker.pause();
+    expect(controller.tracker.pending.single.openedProfile, isTrue);
   });
 
   testWidgets('the third like suggests backing up the key, only once', (

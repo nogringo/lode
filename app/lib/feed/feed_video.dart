@@ -8,13 +8,20 @@ import '../l10n/app_localizations.dart';
 import '../settings.dart';
 import 'note_content.dart';
 import 'note_view.dart';
+import 'quick_double_tap.dart';
 import 'video_pool.dart';
 
 class FeedVideo extends StatelessWidget {
-  const FeedVideo({super.key, required this.media, required this.pool});
+  const FeedVideo({
+    super.key,
+    required this.media,
+    required this.pool,
+    required this.onDoubleTap,
+  });
 
   final Media media;
   final VideoPool<MediaKitPlayer> pool;
+  final VoidCallback onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -22,9 +29,10 @@ class FeedVideo extends StatelessWidget {
       listenable: pool,
       builder: (context, _) {
         final player = pool.playerFor(media.url);
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        // The second tap of a double tap plays the video again.
+        return QuickDoubleTap(
           onTap: () => pool.togglePause(media.url),
+          onDoubleTap: onDoubleTap,
           child: Stack(
             fit: StackFit.expand,
             children: [

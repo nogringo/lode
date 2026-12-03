@@ -14,11 +14,13 @@ class ArticleScreen extends StatelessWidget {
     required this.item,
     required this.viewer,
     this.onAuthorTap,
+    this.onShared,
   });
 
   final FeedItem item;
   final Viewer viewer;
   final ValueChanged<FeedItem>? onAuthorTap;
+  final ValueChanged<FeedItem>? onShared;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +72,12 @@ class ArticleScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
               ],
-              AuthorRow(item: item, viewer: viewer, onTap: onAuthorTap),
+              AuthorRow(
+                item: item,
+                viewer: viewer,
+                onTap: onAuthorTap,
+                onShared: onShared,
+              ),
               const Divider(color: Colors.white24, height: 32),
               MarkdownView(
                 markdown: item.event.content,

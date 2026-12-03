@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lode/feed/video_pool.dart';
 
@@ -27,6 +29,17 @@ class FakePlayer implements PoolPlayer {
 
   @override
   void dispose() => disposed = true;
+
+  final _positions = StreamController<Duration>.broadcast(sync: true);
+
+  @override
+  Stream<Duration> get positions => _positions.stream;
+
+  @override
+  Duration length = const Duration(seconds: 10);
+
+  void moveTo(int milliseconds) =>
+      _positions.add(Duration(milliseconds: milliseconds));
 }
 
 Uri video(int n) => Uri.parse('https://cdn.example/$n.mp4');
@@ -88,6 +101,33 @@ void main() {
     pool.focus(null, [video(1)]);
     expect(pool.playerFor(video(1))!.playing, isFalse);
   });
+
+  test(
+    'the video on screen counts the time it plays, replays included, not seeks',
+    () {
+      final played = <(Uri, Duration, Duration)>[];
+      pool = VideoPool(
+        FakePlayer.new,
+        onPlayed: (url, step, length) => played.add((url, step, length)),
+      );
+      pool.focus(video(1), [video(2)]);
+      final onScreen = pool.playerFor(video(1))!;
+      // 1000 to 9500 is a seek, 9500 to 200 a replay.
+      for (final ms in [0, 500, 1000, 9500, 200, 700]) {
+        onScreen.moveTo(ms);
+      }
+      pool.playerFor(video(2))!
+        ..moveTo(0)
+        ..moveTo(500);
+
+      expect(played.map((p) => p.$1).toSet(), {video(1)});
+      expect(
+        played.fold(Duration.zero, (sum, p) => sum + p.$2),
+        const Duration(milliseconds: 1500),
+      );
+      expect(played.last.$3, const Duration(seconds: 10));
+    },
+  );
 
   test('disposing the pool disposes its players', () {
     pool.focus(video(1), [video(2)]);

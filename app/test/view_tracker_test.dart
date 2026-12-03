@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lode/api/lode_api.dart';
 import 'package:lode/feed/view_tracker.dart';
+import 'package:lode/storage.dart';
 
 void main() {
   late DateTime now;
@@ -70,4 +74,104 @@ void main() {
       expect(tracker.pending, isEmpty);
     },
   );
+
+  test('a view tells what the viewer did with its note', () {
+    tracker.show('a');
+    tracker.markShared('a');
+    tracker.markProfileOpened('a');
+    tracker.addPlayed(
+      'a',
+      const Duration(seconds: 3),
+      const Duration(seconds: 4),
+    );
+    tracker.addPlayed(
+      'a',
+      const Duration(seconds: 2),
+      const Duration(seconds: 4),
+    );
+    tracker.markShared('b');
+    tracker.show('b');
+    tracker.show(null);
+
+    final [a, b] = tracker.pending;
+    expect(a.toJson(), containsPair('shared', true));
+    expect(a.toJson(), containsPair('opened_profile', true));
+    expect(a.toJson(), containsPair('played_ms', 5000));
+    expect(a.toJson(), containsPair('video_ms', 4000));
+    expect(b.toJson().keys, ['id', 'at', 'ms']);
+  });
+
+  group('kept on disk', () {
+    late JsonFile file;
+
+    setUp(() async {
+      final directory = await Directory.systemTemp.createTemp('lode');
+      addTearDown(() => directory.delete(recursive: true));
+      file = JsonFile(File('${directory.path}/views.json'));
+    });
+
+    Future<ViewTracker> launch(
+      String pubkey, {
+      Future<void> Function()? sending,
+    }) async {
+      final tracker = ViewTracker(
+        now: () => now,
+        file: file,
+        pubkey: pubkey,
+        send: (views) async {
+          await sending?.call();
+          if (failing) throw Exception('offline');
+          sent.add(views);
+        },
+      );
+      await tracker.load();
+      return tracker;
+    }
+
+    test('views the server did not take go out on the next launch', () async {
+      failing = true;
+      final first = await launch('alice');
+      first.show('a');
+      first.markShared('a');
+      first.show(null);
+      await first.flush();
+      await pumpEventQueue();
+
+      failing = false;
+      await launch('alice');
+      await pumpEventQueue();
+      final view = sent.single.single;
+      expect(view.id, 'a');
+      expect(view.shared, isTrue);
+    });
+
+    test('views kept under another key stay unsent', () async {
+      failing = true;
+      final first = await launch('alice');
+      first.show('a');
+      first.show(null);
+      await first.flush();
+      await pumpEventQueue();
+
+      failing = false;
+      await launch('bob');
+      await pumpEventQueue();
+      expect(sent, isEmpty);
+    });
+
+    test('a view on its way stays on disk until the server takes it', () async {
+      final answer = Completer<void>();
+      final tracker = await launch('alice', sending: () => answer.future);
+      tracker.show('a');
+      tracker.show(null);
+      final sending = tracker.flush();
+      await pumpEventQueue();
+      expect((await file.read() as Map)['views'], hasLength(1));
+
+      answer.complete();
+      await sending;
+      await pumpEventQueue();
+      expect((await file.read() as Map)['views'], isEmpty);
+    });
+  });
 }

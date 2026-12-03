@@ -39,7 +39,7 @@ class MemoryStore:
         self.served += [(viewer, r.event_id) for r in ranked]
 
     def record_views(self, viewer, views):
-        self.views += [(viewer, v.id, v.ms) for v in views]
+        self.views += [(viewer, v) for v in views]
 
 
 def running_server(key: PrivateKey):
@@ -112,11 +112,15 @@ def test_a_page_never_holds_two_texts_that_open_alike():
 def test_views_are_recorded_for_their_signer():
     key = PrivateKey()
     app, store, _ = running_server(key)
-    body = json.dumps({"views": [{"id": "ab" * 32, "at": int(time.time()), "ms": 1500}]}).encode()
+    view = {"id": "ab" * 32, "at": int(time.time()), "ms": 1500, "shared": True, "played_ms": 2400, "video_ms": 1200}
+    body = json.dumps({"views": [view]}).encode()
     with TestClient(app) as client:
         headers = authorized(key, "http://testserver/views", "POST", body) | {"Content-Type": "application/json"}
         assert client.post("/views", content=body, headers=headers).status_code == 204
         stale = json.dumps({"views": [{"id": "ab" * 32, "at": 0, "ms": 1500}]}).encode()
         headers = authorized(key, "http://testserver/views", "POST", stale) | {"Content-Type": "application/json"}
         assert client.post("/views", content=stale, headers=headers).status_code == 422
-    assert store.views == [(key.public_key_xonly.format(), "ab" * 32, 1500)]
+    [(viewer, recorded)] = store.views
+    assert viewer == key.public_key_xonly.format()
+    assert (recorded.id, recorded.ms, recorded.shared, recorded.opened_profile) == ("ab" * 32, 1500, True, False)
+    assert (recorded.played_ms, recorded.video_ms) == (2400, 1200)

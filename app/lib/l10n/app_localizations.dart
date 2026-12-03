@@ -572,6 +572,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Block'**
   String get blockShort;
+
+  /// No description provided for @keyUnreadableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lode can\'t read your key'**
+  String get keyUnreadableTitle;
+
+  /// No description provided for @keyUnreadableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone keeps your key, but it won\'t open right now. Try again. If it never works, you can start over with a new key.'**
+  String get keyUnreadableBody;
+
+  /// No description provided for @keyUnreadableAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'It didn\'t work. Try again in a moment.'**
+  String get keyUnreadableAgain;
+
+  /// No description provided for @startOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Start over with a new key'**
+  String get startOver;
+
+  /// No description provided for @startOverTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start over with a new key?'**
+  String get startOverTitle;
+
+  /// No description provided for @startOverBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The current key will be erased from this phone. If you backed it up, you can restore it from the settings afterwards.'**
+  String get startOverBody;
+
+  /// No description provided for @startOverConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Start over'**
+  String get startOverConfirm;
 }
 
 class _AppLocalizationsDelegate

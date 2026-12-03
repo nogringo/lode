@@ -278,4 +278,28 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get blockShort => 'Bloquer';
+
+  @override
+  String get keyUnreadableTitle => 'Lode n\'arrive pas à lire ta clé';
+
+  @override
+  String get keyUnreadableBody =>
+      'Ce téléphone garde ta clé, mais elle ne s\'ouvre pas pour l\'instant. Réessaie. Si ça ne marche jamais, tu peux repartir avec une nouvelle clé.';
+
+  @override
+  String get keyUnreadableAgain =>
+      'Ça n\'a pas marché. Réessaie dans un instant.';
+
+  @override
+  String get startOver => 'Repartir avec une nouvelle clé';
+
+  @override
+  String get startOverTitle => 'Repartir avec une nouvelle clé ?';
+
+  @override
+  String get startOverBody =>
+      'La clé actuelle sera effacée de ce téléphone. Si tu l\'as sauvegardée, tu pourras la restaurer ensuite depuis les réglages.';
+
+  @override
+  String get startOverConfirm => 'Repartir de zéro';
 }

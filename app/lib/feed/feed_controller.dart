@@ -126,6 +126,14 @@ class FeedController extends Controller {
     moderation.dismiss(item.event);
   }
 
+  void onShared(FeedItem item) => tracker.markShared(item.event.id);
+
+  void onProfileOpened(FeedItem item) =>
+      tracker.markProfileOpened(item.event.id);
+
+  void onVideoPlayed(FeedItem item, Duration step, Duration length) =>
+      tracker.addPlayed(item.event.id, step, length);
+
   void _loadIfNearEnd() {
     if (_page >= items.length - feedPrefetchDistance && !exhausted) loadMore();
   }

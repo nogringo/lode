@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -160,4 +161,50 @@ class DiskImage extends ImageProvider<DiskImage> {
 
   @override
   String toString() => 'DiskImage($url)';
+}
+
+/// [image] decoded so its shorter side is [side] pixels, enough to cover a
+/// square that size, as a profile picture covers its circle.
+@immutable
+class CoverImage extends ImageProvider<CoverImage> {
+  const CoverImage(this.image, {required this.side});
+
+  final DiskImage image;
+  final int side;
+
+  @override
+  Future<CoverImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(CoverImage key, ImageDecoderCallback decode) =>
+      image.loadImage(
+        image,
+        (buffer, {getTargetSize}) => decode(
+          buffer,
+          getTargetSize: (width, height) => coverSize(width, height, side),
+        ),
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is CoverImage && other.image == image && other.side == side;
+
+  @override
+  int get hashCode => Object.hash(image, side);
+
+  @override
+  String toString() => 'CoverImage($image, side: $side)';
+}
+
+/// An image [width] by [height] shrunk until its shorter side is [side],
+/// never enlarged.
+@visibleForTesting
+ui.TargetImageSize coverSize(int width, int height, int side) {
+  final scale = side / min(width, height);
+  if (scale >= 1) return const ui.TargetImageSize();
+  return ui.TargetImageSize(
+    width: (width * scale).ceil(),
+    height: (height * scale).ceil(),
+  );
 }

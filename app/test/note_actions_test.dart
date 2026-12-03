@@ -8,6 +8,7 @@ import 'package:lode/feed/note_actions.dart';
 import 'package:lode/feed/note_view.dart';
 import 'package:lode/feed/video_pool.dart';
 import 'package:lode/nostr/profile.dart';
+import 'package:lode/nostr/reactions.dart';
 import 'package:lode/nostr/reports.dart';
 import 'package:lode/viewer.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,7 +49,8 @@ void main() {
   );
 
   Future<void> choose(WidgetTester tester, String action) async {
-    await tapInNote(tester, find.byTooltip('More'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(action));
     await tester.pumpAndSettle();
   }
@@ -101,6 +103,38 @@ void main() {
     expect(find.text("Couldn't reach Nostr. Try again."), findsOne);
   });
 
+  Future<void> doubleTap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a double tap likes a note, and its buttons answer at once', (
+    tester,
+  ) async {
+    final viewer = online();
+    await showNote(tester, noteBy(alice, 'Worth a like'), viewer: viewer);
+    await doubleTap(tester, richText('Worth a like'));
+    expect(sent.single.kind, reactionKind);
+
+    await tester.tap(find.byTooltip('Like'));
+    await tester.pump();
+    expect(viewer.likes.isLiked(sent.first.tags.first[1]), isFalse);
+  });
+
+  testWidgets('a double tap on an image likes it without opening it', (
+    tester,
+  ) async {
+    await showNote(
+      tester,
+      noteBy(alice, 'Sunset https://cdn.example/sunset.jpg'),
+    );
+    await doubleTap(tester, find.byType(Image).first);
+    expect(find.byType(ImageViewer), findsNothing);
+    expect(sent.single.kind, reactionKind);
+  });
+
   testWidgets('an image opens full screen, and a swipe down closes it', (
     tester,
   ) async {
@@ -108,7 +142,7 @@ void main() {
       tester,
       noteBy(alice, 'Sunset https://cdn.example/sunset.jpg'),
     );
-    await tapInNote(tester, find.byType(Image).first);
+    await tapMedia(tester, find.byType(Image).first);
     expect(find.byType(ImageViewer), findsOne);
 
     await tester.fling(find.byType(ImageViewer), const Offset(0, 300), 1500);

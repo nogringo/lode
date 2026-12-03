@@ -16,6 +16,7 @@ import 'feed_video.dart';
 import 'image_viewer.dart';
 import 'note_actions.dart';
 import 'note_content.dart';
+import 'quick_double_tap.dart';
 import 'video_pool.dart';
 
 /// Decoded at the width it is drawn, so a feed of large photos stays light.
@@ -28,6 +29,14 @@ ImageProvider feedImage(BuildContext context, Uri url) {
   );
 }
 
+/// A profile picture decoded at the size of its circle: many are full-size
+/// photos.
+ImageProvider avatarImage(BuildContext context, Uri url, double radius) =>
+    CoverImage(
+      DiskImage(url),
+      side: (2 * radius * MediaQuery.devicePixelRatioOf(context)).ceil(),
+    );
+
 class NoteView extends StatelessWidget {
   const NoteView({
     super.key,
@@ -36,6 +45,7 @@ class NoteView extends StatelessWidget {
     required this.viewer,
     this.onAuthorTap,
     this.onDismiss,
+    this.onShared,
   });
 
   final FeedItem item;
@@ -46,11 +56,17 @@ class NoteView extends StatelessWidget {
   /// Offered in the note's menu when set: the viewer is not interested.
   final ValueChanged<FeedItem>? onDismiss;
 
+  final ValueChanged<FeedItem>? onShared;
+
   void _openArticle(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) =>
-            ArticleScreen(item: item, viewer: viewer, onAuthorTap: onAuthorTap),
+        builder: (context) => ArticleScreen(
+          item: item,
+          viewer: viewer,
+          onAuthorTap: onAuthorTap,
+          onShared: onShared,
+        ),
       ),
     );
   }
@@ -74,17 +90,19 @@ class NoteView extends StatelessWidget {
       for (final m in media)
         if (m.type == MediaType.image) m.url,
     ];
+    void like() => warnIfUnsent(context, viewer.likes.like(item.event));
     final author = AuthorRow(
       item: item,
       viewer: viewer,
       onTap: onAuthorTap,
       onDismiss: onDismiss,
+      onShared: onShared,
     );
     final onReadArticle = item.content.isArticle
         ? () => _openArticle(context)
         : null;
-    return GestureDetector(
-      onDoubleTap: () => warnIfUnsent(context, viewer.likes.like(item.event)),
+    return QuickDoubleTap(
+      onDoubleTap: like,
       child: ColoredBox(
         color: Colors.black,
         child: Stack(
@@ -96,6 +114,7 @@ class NoteView extends StatelessWidget {
                 videos: videos,
                 onImageTap: (url) =>
                     openImages(context, images, index: images.indexOf(url)),
+                onDoubleTap: like,
               ),
               Align(
                 alignment: Alignment.bottomCenter,
@@ -356,6 +375,7 @@ class _NoteTextState extends State<_NoteText> {
   @override
   Widget build(BuildContext context) {
     final _NoteText(:content, :fontSize, :maxLines) = widget;
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final style = TextStyle(
       fontSize: fontSize,
       height: _lineHeight,
@@ -377,7 +397,10 @@ class _NoteTextState extends State<_NoteText> {
               CustomEmoji(:final shortcode, :final url) => WidgetSpan(
                 alignment: PlaceholderAlignment.middle,
                 child: Image(
-                  image: DiskImage(url),
+                  image: ResizeImage(
+                    DiskImage(url),
+                    height: (fontSize * 1.2 * devicePixelRatio).ceil(),
+                  ),
                   height: fontSize * 1.2,
                   semanticLabel: shortcode,
                   errorBuilder: (_, _, _) => Text(':$shortcode:', style: style),
@@ -417,6 +440,7 @@ class AuthorRow extends StatelessWidget {
     required this.viewer,
     this.onTap,
     this.onDismiss,
+    this.onShared,
   });
 
   final FeedItem item;
@@ -427,6 +451,8 @@ class AuthorRow extends StatelessWidget {
 
   /// Offered in the note's menu when set: the viewer is not interested.
   final ValueChanged<FeedItem>? onDismiss;
+
+  final ValueChanged<FeedItem>? onShared;
 
   @override
   Widget build(BuildContext context) {
@@ -476,7 +502,12 @@ class AuthorRow extends StatelessWidget {
             ],
           ),
         ),
-        NoteActions(item: item, viewer: viewer, onDismiss: onDismiss),
+        NoteActions(
+          item: item,
+          viewer: viewer,
+          onDismiss: onDismiss,
+          onShared: onShared,
+        ),
       ],
     );
   }
@@ -503,7 +534,7 @@ class AuthorAvatar extends StatelessWidget {
       radius: radius,
       backgroundColor: Color(StringColor.fromHex(pubkey).argb),
       foregroundImage: picture != null && picture.hasScheme
-          ? feedImage(context, picture)
+          ? avatarImage(context, picture, radius)
           : null,
       child: Text(displayName(pubkey, profile).characters.first.toUpperCase()),
     );
@@ -529,11 +560,13 @@ class _MediaGallery extends StatefulWidget {
     required this.media,
     required this.videos,
     required this.onImageTap,
+    required this.onDoubleTap,
   });
 
   final List<Media> media;
   final VideoPool<MediaKitPlayer> videos;
   final ValueChanged<Uri> onImageTap;
+  final VoidCallback onDoubleTap;
 
   @override
   State<_MediaGallery> createState() => _MediaGalleryState();
@@ -550,6 +583,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
         media: media.first,
         videos: widget.videos,
         onImageTap: widget.onImageTap,
+        onDoubleTap: widget.onDoubleTap,
       );
     }
     return Stack(
@@ -562,6 +596,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
             media: media[index],
             videos: widget.videos,
             onImageTap: widget.onImageTap,
+            onDoubleTap: widget.onDoubleTap,
           ),
         ),
         SafeArea(
@@ -593,16 +628,20 @@ class _MediaGalleryState extends State<_MediaGallery> {
   }
 }
 
+/// A tap on an image or a YouTube video leaves the note, so it waits to tell
+/// a tap from a double tap. A tap on a video pauses it at once.
 class _MediaView extends StatelessWidget {
   const _MediaView({
     required this.media,
     required this.videos,
     required this.onImageTap,
+    required this.onDoubleTap,
   });
 
   final Media media;
   final VideoPool<MediaKitPlayer> videos;
   final ValueChanged<Uri> onImageTap;
+  final VoidCallback onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -610,6 +649,7 @@ class _MediaView extends StatelessWidget {
       MediaType.image => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onImageTap(media.url),
+        onDoubleTap: onDoubleTap,
         child: Image(
           image: feedImage(context, media.url),
           fit: BoxFit.contain,
@@ -625,17 +665,25 @@ class _MediaView extends StatelessWidget {
           ),
         ),
       ),
-      MediaType.video => FeedVideo(media: media, pool: videos),
-      MediaType.youTube => _YouTubeVideo(media: media),
+      MediaType.video => FeedVideo(
+        media: media,
+        pool: videos,
+        onDoubleTap: onDoubleTap,
+      ),
+      MediaType.youTube => _YouTubeVideo(
+        media: media,
+        onDoubleTap: onDoubleTap,
+      ),
     };
   }
 }
 
 /// YouTube plays in its own app; the feed shows the thumbnail.
 class _YouTubeVideo extends StatelessWidget {
-  const _YouTubeVideo({required this.media});
+  const _YouTubeVideo({required this.media, required this.onDoubleTap});
 
   final Media media;
+  final VoidCallback onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -650,6 +698,7 @@ class _YouTubeVideo extends StatelessWidget {
           media.url,
           AppLocalizations.of(context).openFailed,
         ),
+        onDoubleTap: onDoubleTap,
         child: Stack(
           fit: StackFit.expand,
           children: [

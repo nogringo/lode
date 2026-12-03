@@ -78,8 +78,9 @@ Future<void> pumpLode(WidgetTester tester, Widget home) async {
   await tester.pumpAndSettle();
 }
 
-/// Taps inside a note, which first waits to tell a tap from a double tap.
-Future<void> tapInNote(WidgetTester tester, Finder finder) async {
+/// Taps an image or a YouTube video in a note, which first waits to tell a
+/// tap from a double tap.
+Future<void> tapMedia(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
   await tester.pumpAndSettle();

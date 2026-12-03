@@ -18,6 +18,7 @@ class NoteActions extends StatelessWidget {
     required this.item,
     required this.viewer,
     this.onDismiss,
+    this.onShared,
   });
 
   final FeedItem item;
@@ -25,6 +26,8 @@ class NoteActions extends StatelessWidget {
 
   /// Offered in the menu when set: the viewer is not interested.
   final ValueChanged<FeedItem>? onDismiss;
+
+  final ValueChanged<FeedItem>? onShared;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +54,9 @@ class NoteActions extends StatelessWidget {
         Builder(
           builder: (context) => IconButton(
             tooltip: l10n.share,
-            onPressed: () => shareNote(context, item.event),
+            onPressed: () async {
+              if (await shareNote(context, item.event)) onShared?.call(item);
+            },
             icon: Icon(Icons.adaptive.share, color: Colors.white),
           ),
         ),
@@ -236,10 +241,10 @@ Uri noteLink(Nip01Event note) {
 }
 
 /// Opens the system share sheet with [note]'s link, from the button that
-/// [context] belongs to.
-Future<void> shareNote(BuildContext context, Nip01Event note) async {
+/// [context] belongs to. False when the viewer closed it without sharing.
+Future<bool> shareNote(BuildContext context, Nip01Event note) async {
   final box = context.findRenderObject() as RenderBox?;
-  await SharePlus.instance.share(
+  final result = await SharePlus.instance.share(
     ShareParams(
       uri: noteLink(note),
       sharePositionOrigin: box == null
@@ -247,6 +252,7 @@ Future<void> shareNote(BuildContext context, Nip01Event note) async {
           : box.localToGlobal(Offset.zero) & box.size,
     ),
   );
+  return result.status != ShareResultStatus.dismissed;
 }
 
 /// The screen already shows what [sending] changes: a message says so only

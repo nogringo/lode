@@ -38,13 +38,18 @@ class FeedPage {
   );
 }
 
-/// How long a note stayed on screen, from the moment it appeared.
+/// How long a note stayed on screen, from the moment it appeared, and what
+/// the viewer did with it meanwhile.
 class View {
   const View({
     required this.id,
     required this.at,
     required this.duration,
     this.dismissed = false,
+    this.shared = false,
+    this.openedProfile = false,
+    this.played,
+    this.videoLength,
   });
 
   final String id;
@@ -54,13 +59,51 @@ class View {
   /// Whether the viewer said they are not interested in the note.
   final bool dismissed;
 
+  final bool shared;
+
+  /// Whether the viewer opened the note's author.
+  final bool openedProfile;
+
+  /// How long the note's video played, replays included, out of
+  /// [videoLength].
+  final Duration? played;
+  final Duration? videoLength;
+
+  static View? tryFromJson(Object? json) {
+    if (json is! Map) return null;
+    if (json case {
+      'id': final String id,
+      'at': final int at,
+      'ms': final int ms,
+    }) {
+      return View(
+        id: id,
+        at: DateTime.fromMillisecondsSinceEpoch(at * 1000, isUtc: true),
+        duration: Duration(milliseconds: ms),
+        dismissed: json['dismissed'] == true,
+        shared: json['shared'] == true,
+        openedProfile: json['opened_profile'] == true,
+        played: _duration(json['played_ms']),
+        videoLength: _duration(json['video_ms']),
+      );
+    }
+    return null;
+  }
+
   Map<String, Object> toJson() => {
     'id': id,
     'at': at.millisecondsSinceEpoch ~/ 1000,
     'ms': duration.inMilliseconds,
     if (dismissed) 'dismissed': true,
+    if (shared) 'shared': true,
+    if (openedProfile) 'opened_profile': true,
+    if (played case final played?) 'played_ms': played.inMilliseconds,
+    if (videoLength case final length?) 'video_ms': length.inMilliseconds,
   };
 }
+
+Duration? _duration(Object? milliseconds) =>
+    milliseconds is int ? Duration(milliseconds: milliseconds) : null;
 
 class LodeApi {
   LodeApi({required this.server, required this.signer, http.Client? client})

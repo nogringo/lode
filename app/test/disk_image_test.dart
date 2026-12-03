@@ -36,6 +36,13 @@ void main() {
     '${directory.path}/${sha256.convert(utf8.encode('${image(name)}'))}',
   );
 
+  test('a profile picture shrinks to cover its circle, never grows', () {
+    final photo = coverSize(4000, 3000, 120);
+    expect((photo.width, photo.height), (160, 120));
+    final icon = coverSize(64, 64, 120);
+    expect((icon.width, icon.height), (null, null));
+  });
+
   test('an image fetched once comes from disk on the next launch', () async {
     expect(await cache().load(image('a.jpg')), hasLength(100));
     expect(await cache().load(image('a.jpg')), hasLength(100));

@@ -34,11 +34,19 @@ CREATE TABLE IF NOT EXISTS views (
     viewed_at timestamptz NOT NULL,
     dwell_ms integer NOT NULL,
     dismissed boolean NOT NULL DEFAULT false,
+    shared boolean NOT NULL DEFAULT false,
+    opened_profile boolean NOT NULL DEFAULT false,
+    played_ms integer,
+    video_ms integer,
     received_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (viewer, event_id, viewed_at)
 );
--- for a table made before the column
+-- for a table made before the columns
 ALTER TABLE views ADD COLUMN IF NOT EXISTS dismissed boolean NOT NULL DEFAULT false;
+ALTER TABLE views ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false;
+ALTER TABLE views ADD COLUMN IF NOT EXISTS opened_profile boolean NOT NULL DEFAULT false;
+ALTER TABLE views ADD COLUMN IF NOT EXISTS played_ms integer;
+ALTER TABLE views ADD COLUMN IF NOT EXISTS video_ms integer;
 """
 
 # An item served but never viewed, because the viewer stopped scrolling, may come back after this long.
@@ -62,7 +70,8 @@ ON CONFLICT (viewer, event_id) DO UPDATE SET
     served_at = now(), position = excluded.position, score = excluded.score, sources = excluded.sources
 """
 RECORD_VIEW = """
-INSERT INTO views (viewer, event_id, viewed_at, dwell_ms, dismissed) VALUES (%s, %s, %s, %s, %s)
+INSERT INTO views (viewer, event_id, viewed_at, dwell_ms, dismissed, shared, opened_profile, played_ms, video_ms)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING
 """
 
@@ -105,7 +114,20 @@ class Store:
             cur.executemany(RECORD_SERVED, rows)
 
     def record_views(self, viewer: bytes, views: list["View"]) -> None:
-        rows = [(viewer, bytes.fromhex(v.id), datetime.fromtimestamp(v.at, UTC), v.ms, v.dismissed) for v in views]
+        rows = [
+            (
+                viewer,
+                bytes.fromhex(v.id),
+                datetime.fromtimestamp(v.at, UTC),
+                v.ms,
+                v.dismissed,
+                v.shared,
+                v.opened_profile,
+                v.played_ms,
+                v.video_ms,
+            )
+            for v in views
+        ]
         with self.pool.connection() as conn, conn.cursor() as cur:
             cur.executemany(RECORD_VIEW, rows)
 
@@ -128,6 +150,10 @@ class View(BaseModel):
     at: int = Field(description="when the item appeared on screen, in Unix seconds")
     ms: int = Field(ge=0, le=86_400_000, description="how long it stayed on screen, in milliseconds")
     dismissed: bool = Field(default=False, description="whether the viewer said they are not interested in it")
+    shared: bool = Field(default=False, description="whether the viewer shared it")
+    opened_profile: bool = Field(default=False, description="whether the viewer opened its author's profile from it")
+    played_ms: int | None = Field(default=None, ge=0, le=86_400_000, description="how long its video played, replays included")
+    video_ms: int | None = Field(default=None, ge=0, le=86_400_000, description="how long its video is")
 
 
 class Views(BaseModel):

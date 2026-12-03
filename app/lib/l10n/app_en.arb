@@ -134,5 +134,12 @@
   "blockedAuthorsHint": "Their notes never show",
   "noBlockedAuthors": "You haven't blocked anyone.",
   "unblockShort": "Unblock",
-  "blockShort": "Block"
+  "blockShort": "Block",
+  "keyUnreadableTitle": "Lode can't read your key",
+  "keyUnreadableBody": "This phone keeps your key, but it won't open right now. Try again. If it never works, you can start over with a new key.",
+  "keyUnreadableAgain": "It didn't work. Try again in a moment.",
+  "startOver": "Start over with a new key",
+  "startOverTitle": "Start over with a new key?",
+  "startOverBody": "The current key will be erased from this phone. If you backed it up, you can restore it from the settings afterwards.",
+  "startOverConfirm": "Start over"
 }
