@@ -140,3 +140,16 @@ def test_machine_payloads_are_never_offered():
         found = preselect.for_user(user, 10 * DAY, np.random.default_rng(0))
         assert all(not ds.item_payload[items].any() for items in found.values())
     assert sorted(preselect.for_user(None, 10 * DAY, np.random.default_rng(0))["fresh"].tolist()) == [2, 4, 6, 7]
+
+
+def test_items_without_text_are_pictures_and_videos():
+    ds = with_languages(world())
+    # Item 5 has no language; item 4, in English, has a picture too.
+    ds.item_media = np.zeros(8, bool)
+    ds.item_media[4] = True
+    preselect = Candidates(Signals(ds, train_end=5 * DAY), WINDOW)
+    found = preselect.for_user(None, 10 * DAY, np.random.default_rng(0), languages=np.array([2]))
+    assert sorted(found["fresh"].tolist()) == [0]
+    ds.item_media[5] = True
+    found = preselect.for_user(None, 10 * DAY, np.random.default_rng(0), languages=np.array([2]))
+    assert sorted(found["fresh"].tolist()) == [0, 5]

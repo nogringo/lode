@@ -295,6 +295,29 @@ final _link = RegExp(r'\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])');
 final _autolink = RegExp(r'<(https?://[^>\s]+)>');
 final _lineBreakTag = RegExp(r'<br\s*/?>', caseSensitive: false);
 final _htmlTag = RegExp(r'</?[a-zA-Z][^>]*>');
+// [^<>] rather than [^>], so a note full of unclosed "<a" stays linear.
+final _tagMarkup = RegExp(
+  r'<(/)?([a-z][a-z0-9]*)\b[^<>]*>',
+  caseSensitive: false,
+);
+final _htmlImage = RegExp(
+  r'''<img\b[^<>]*?\bsrc\s*=\s*["']?(https?://[^"'\s<>]+)[^<>]*>''',
+  caseSensitive: false,
+);
+final _blockEnd = RegExp(
+  r'</(?:p|div|blockquote|pre|ul|ol|h[1-6])\s*>',
+  caseSensitive: false,
+);
+final _listItem = RegExp(r'<li\b[^<>]*>', caseSensitive: false);
+final _listItemEnd = RegExp(r'</li\s*>', caseSensitive: false);
+// Feed bots cut their HTML short, at times inside a tag.
+final _cutTag = RegExp(
+  r'</?(?:[a-z][^<>\n]*)?$',
+  multiLine: true,
+  caseSensitive: false,
+);
+final _codeSpan = RegExp(r'```[\s\S]*?(?:```|$)|`[^`\n]+`');
+final _lineIndent = RegExp(r'\n[ \t]+');
 // Markers only count against a word, so "bulls**t", "2**10" or "*** a ***"
 // stay.
 final _code = RegExp(r'`([^`\n]+)`');
@@ -307,14 +330,42 @@ final _articleMarkup = [
   RegExp(r'(?<![*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![*\w])'),
   RegExp(r'(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)'),
 ];
-// &amp; goes last, so "&amp;lt;" stays "&lt;".
-const _entities = {
-  '&lt;': '<',
-  '&gt;': '>',
-  '&quot;': '"',
-  '&#39;': "'",
-  '&nbsp;': ' ',
-  '&amp;': '&',
+final _entity = RegExp(
+  r'&(?:#([0-9]{1,7})|#x([0-9a-f]{1,6})|([a-z]+));',
+  caseSensitive: false,
+);
+const _namedEntities = {
+  'lt': '<',
+  'gt': '>',
+  'quot': '"',
+  'apos': "'",
+  'nbsp': ' ',
+  'amp': '&',
+  'szlig': 'ß',
+  'ndash': '\u2013',
+  'mdash': '\u2014',
+  'lsquo': '\u2018',
+  'rsquo': '\u2019',
+  'ldquo': '\u201C',
+  'rdquo': '\u201D',
+  'bdquo': '\u201E',
+  'laquo': '\u00AB',
+  'raquo': '\u00BB',
+  'hellip': '\u2026',
+  'euro': '\u20AC',
+};
+// &ouml;, &eacute; and the like: a letter and its combining mark.
+final _accentedEntity = RegExp(
+  r'^([a-zA-Z])(grave|acute|circ|tilde|uml|ring|cedil)$',
+);
+const _combiningMarks = {
+  'grave': 0x300,
+  'acute': 0x301,
+  'circ': 0x302,
+  'tilde': 0x303,
+  'uml': 0x308,
+  'ring': 0x30A,
+  'cedil': 0x327,
 };
 // Escaped characters hide in the Private Use Area while the markup goes.
 const _hidden = 0xE000;
@@ -322,10 +373,11 @@ final _hiddenCharacter = RegExp(
   '[${String.fromCharCode(_hidden)}-${String.fromCharCode(_hidden + 0x7F)}]',
 );
 
-/// The markup short notes use on purpose, rare as it is: bold, links, code
-/// and headings. A single * or _ stays: in notes it is an emote or a kaomoji.
+/// The markup short notes use on purpose, rare as it is: bold, links, code,
+/// headings, and HTML from feed bots and bridges. A single * or _ stays: in
+/// notes it is an emote or a kaomoji.
 String _plainNoteMarkup(String text) =>
-    _linksAsText(text)
+    _plainHtml(_linksAsText(text))
         .replaceAllMapped(_heading, (m) => m[1]!)
         .replaceAllMapped(_code, (m) => m[1]!)
         .replaceAllMapped(_bold, (m) => m[1]!);
@@ -350,16 +402,67 @@ String _plainMarkdown(String markdown) {
   for (final markup in _articleMarkup) {
     text = text.replaceAllMapped(markup, (m) => m[1]!);
   }
-  for (final MapEntry(key: entity, value: character) in _entities.entries) {
-    text = text.replaceAll(entity, character);
-  }
-  return text
+  return _decodeEntities(text)
       .replaceAllMapped(
         _hiddenCharacter,
         (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - _hidden),
       )
       .trim();
 }
+
+/// [text] as plain text when written in HTML, that is when it closes a tag it
+/// opened or breaks a line with <br>. A note that only names tags, as in "the
+/// <b> tag", stays as it is, and so does code.
+String _plainHtml(String text) {
+  if (!_isHtml(text.replaceAll(_codeSpan, ''))) return text;
+  return text.splitMapJoin(
+    _codeSpan,
+    onMatch: (m) => m[0]!,
+    onNonMatch: (html) => _decodeEntities(
+      html
+          .replaceAllMapped(_htmlImage, (m) => ' ${m[1]} ')
+          .replaceAll(_lineBreakTag, '\n')
+          .replaceAll(_blockEnd, '\n\n')
+          .replaceAll(_listItem, '• ')
+          .replaceAll(_listItemEnd, '\n')
+          .replaceAll(_tagMarkup, '')
+          .replaceAll(_cutTag, '')
+          .replaceAll(_lineIndent, '\n'),
+    ),
+  );
+}
+
+bool _isHtml(String text) {
+  if (_lineBreakTag.hasMatch(text)) return true;
+  final opened = <String>{};
+  for (final tag in _tagMarkup.allMatches(text)) {
+    final name = tag[2]!.toLowerCase();
+    if (tag[1] == null) {
+      opened.add(name);
+    } else if (opened.contains(name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// One pass, so "&amp;lt;" reads "&lt;".
+String _decodeEntities(String text) => text.replaceAllMapped(_entity, (m) {
+  final code = switch ((m[1], m[2])) {
+    (final decimal?, _) => int.parse(decimal),
+    (_, final hex?) => int.parse(hex, radix: 16),
+    _ => null,
+  };
+  if (code != null) {
+    return code > 0 && code <= 0x10FFFF ? String.fromCharCode(code) : m[0]!;
+  }
+  final name = m[3]!;
+  if (_namedEntities[name] case final character?) return character;
+  if (_accentedEntity.firstMatch(name) case final accented?) {
+    return accented[1]! + String.fromCharCode(_combiningMarks[accented[2]]!);
+  }
+  return m[0]!;
+});
 
 /// Links keep their text. An image keeps its url, which becomes media, unless
 /// nothing in it says it is an image.

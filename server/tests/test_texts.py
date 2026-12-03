@@ -1,4 +1,13 @@
-from lode.texts import UNDETERMINED, detect, has_lookalikes, is_payload, is_sensitive, language_text, link_domain
+from lode.texts import (
+    UNDETERMINED,
+    detect,
+    has_lookalikes,
+    has_media,
+    is_payload,
+    is_sensitive,
+    language_text,
+    link_domain,
+)
 
 
 def test_links_references_and_custom_emoji_carry_no_language():
@@ -54,3 +63,13 @@ def test_machine_payloads_are_told_from_notes():
     assert not is_payload("夕方くらいから身体が痒いと思ったらなんか全身に蕁麻疹出てるんだが")
     assert not is_payload("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH")
     assert not is_payload("gm")
+
+
+def test_pictures_and_videos_are_told_from_text_and_links():
+    assert has_media(20, "", [])
+    assert has_media(1, "https://blossom.example/abc", [["imeta", "url https://blossom.example/abc", "m image/png"]])
+    assert has_media(1, "Sunrise https://cdn.example/a.JPG?w=1, again", [])
+    assert has_media(1, '<p><img src="https://i.example/v.mp4"></p>', [])
+    assert not has_media(1, "<strong>Testing</strong>\n\n<blockquote>Lorem ipsum</blockquote>", [])
+    assert not has_media(1, "Free SOL https://ai.solhub.cc/?ref=7fgoi4", [])
+    assert not has_media(1, "https://example.png.com/page https://x.example/a.jpg.html https://x.example/a.jpg/b", [])

@@ -19,18 +19,27 @@ CREATE TABLE IF NOT EXISTS texts (
     lookalike boolean NOT NULL,
     domain text,
     sensitive boolean NOT NULL,
-    payload boolean NOT NULL
+    payload boolean NOT NULL,
+    media boolean
 );
+-- A table made before the media column has its rows read again.
+ALTER TABLE texts ADD COLUMN IF NOT EXISTS media boolean;
 """
 
 PENDING = """
 FROM events e
 WHERE e.kind = ANY(%(content_kinds)s)
-  AND NOT EXISTS (SELECT 1 FROM texts t WHERE t.event_id = e.id)
+  AND NOT EXISTS (SELECT 1 FROM texts t WHERE t.event_id = e.id AND t.media IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM interactions i WHERE i.event_id = e.id AND i.type = 'reply')
 """
 
 _URL = re.compile(r"https?://\S+")
+_LINK = re.compile(r"""https?://[^\s<>"'`]+""")
+_MEDIA_LINK = re.compile(
+    r"https?://[^/?#]+/[^?#]*\.(jpe?g|png|gif|webp|avif|heic|mp4|mov|webm|m3u8|m4v)([?#].*)?", re.IGNORECASE
+)
+# NIP-68 pictures and NIP-71 videos.
+_MEDIA_KINDS = {20, 21, 22, 34235, 34236}
 _HOST = re.compile(r"https?://([^/\s?#:]+)")
 _WORD = re.compile(r"\w+")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -110,6 +119,14 @@ def is_payload(content: str) -> bool:
     return _TOKEN.fullmatch(text) is not None and _DIGIT.search(text) is not None
 
 
+def has_media(kind: int, content: str, tags: list) -> bool:
+    """Whether it carries a picture or a video: a picture or video kind, an `imeta` tag (NIP-92), or a link to an
+    image or video file, as the app tells them."""
+    if kind in _MEDIA_KINDS or any(tag and tag[0] == "imeta" for tag in tags):
+        return True
+    return any(_MEDIA_LINK.fullmatch(link.rstrip(".,;:!?)]")) for link in _LINK.findall(content))
+
+
 def link_domain(content: str) -> str | None:
     """The host of the first link, without `www.`."""
     match = _HOST.search(content)
@@ -124,13 +141,15 @@ def run(dsn: str, content_kinds: list[int]) -> None:
         log.info("%d items to read", total)
         done, started = 0, time.monotonic()
         with reader.cursor(name="pending") as cur:
-            cur.execute(f"SELECT e.id, e.content, e.tags {PENDING}", params)
+            cur.execute(f"SELECT e.id, e.kind, e.content, e.tags {PENDING}", params)
             while rows := cur.fetchmany(CHUNK):
-                columns = "event_id, lang, lookalike, domain, sensitive, payload"
-                with writer.cursor() as out, out.copy(f"COPY texts ({columns}) FROM STDIN") as copy:
-                    for event_id, content, tags in rows:
-                        text = language_text(content, tags)
-                        read = (detect(text), has_lookalikes(text), link_domain(content), is_sensitive(content, tags))
-                        copy.write_row((event_id, *read, is_payload(content)))
+                columns = "event_id, lang, lookalike, domain, sensitive, payload, media"
+                with writer.transaction(), writer.cursor() as out:
+                    out.execute("DELETE FROM texts WHERE event_id = ANY(%s)", [[row[0] for row in rows]])
+                    with out.copy(f"COPY texts ({columns}) FROM STDIN") as copy:
+                        for event_id, kind, content, tags in rows:
+                            text = language_text(content, tags)
+                            read = (detect(text), has_lookalikes(text), link_domain(content), is_sensitive(content, tags))
+                            copy.write_row((event_id, *read, is_payload(content), has_media(kind, content, tags)))
                 done += len(rows)
                 log.info("%d/%d read, %.0f per second", done, total, done / (time.monotonic() - started))

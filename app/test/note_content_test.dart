@@ -364,6 +364,58 @@ void main() {
       expect(note.plainText, 'Look');
       expect(note.media.single.url.toString(), 'https://cdn.example/cat.jpg');
     });
+
+    test('written in HTML reads as text', () {
+      expect(
+        content(
+          '<strong>Testing</strong>\n\n<blockquote>Lorem ipsum</blockquote>',
+        ).plainText,
+        'Testing\n\nLorem ipsum',
+      );
+      expect(
+        content(
+          '<p>Ein Druck auf der Brust, pl&ouml;tzlich &#8211; was tun?</p>'
+          '<p><span class="x">Zweiter</span> Absatz<br />Zeile &amp;lt;</p>'
+          '<ul><li>eins</li><li>zwei</li></ul>',
+        ).plainText,
+        'Ein Druck auf der Brust, plo\u0308tzlich \u2013 was tun?\n\n'
+        'Zweiter Absatz\nZeile &lt;\n\n'
+        '• eins\n• zwei',
+      );
+    });
+
+    test('in HTML keeps its pictures as media and the text of links', () {
+      final note = content(
+        "<b>Kotlin</b> <a href='https://github.com/k'>Github</a>"
+        '<p style="float: right"><img alt="x" src="https://i.example/a.jpg">'
+        '</p><img src=x onerror=alert(1)>',
+      );
+      expect(note.plainText, 'Kotlin Github');
+      expect(note.media.single.url.toString(), 'https://i.example/a.jpg');
+    });
+
+    test('in HTML cut short loses the tag it was cut in', () {
+      expect(
+        content(
+          '<b>ETF outflows</b>\n<p>&bdquo;Record&ldquo; month <img alt="x" src="\n'
+          'Read more',
+        ).plainText,
+        'ETF outflows\n„Record“ month\nRead more',
+      );
+    });
+
+    test('that only names tags, or holds them in code, keeps them', () {
+      const names = 'The <b> tag, used for "Bring attention".\nAnd <s> too.';
+      expect(content(names).plainText, names);
+      const code =
+          '```\necho "<div><img src=\\"\$el\\"/></div>"\n```\n'
+          '<b>Bold</b> and `<i>x</i>`';
+      expect(
+        content(code).plainText,
+        '```\necho "<div><img src=\\"\$el\\"/></div>"\n```\n'
+        'Bold and <i>x</i>',
+      );
+    });
   });
 
   test('a highlight is marked as one', () {

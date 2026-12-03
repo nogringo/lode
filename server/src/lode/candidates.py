@@ -13,8 +13,8 @@ TRENDING = 300
 FRESH = 300
 EXPLORE = 200
 SOURCES = ["follows", "affinity", "co-engagement", "content", "trending", "fresh", "explore"]
-# With known languages, the sources that know nothing of the user give this share of their slots to items without
-# text, such as images, which every language can read; they would flood the rest, being far more numerous.
+# With known languages, the sources that know nothing of the user give this share of their slots to pictures and
+# videos without readable text, which every language can read; they would flood the rest, being far more numerous.
 WITHOUT_TEXT_SHARE = 1 / 3
 
 _CHUNK = 65536
@@ -82,8 +82,8 @@ class Candidates:
     ) -> dict[str, np.ndarray]:
         """Candidates per source, without the user's own items, what they engaged with before t, muted authors and
         machine payloads. `user` is None for someone the data has never seen. With `languages`, the sources that
-        know nothing of the user keep to items in those languages, or in none. Without `sensitive`, content marked
-        sensitive is left out."""
+        know nothing of the user keep to items in those languages, and to pictures and videos in none. Without
+        `sensitive`, content marked sensitive is left out."""
         start = t - self.window
         sources = {}
         if user is not None:
@@ -97,7 +97,11 @@ class Candidates:
         if languages is not None and self.ds.item_lang is not None:
             lang = self.ds.item_lang[recent]
             shares = [(recent[np.isin(lang, languages)], 1 - WITHOUT_TEXT_SHARE)]
-            shares.append((recent[lang == self.signals.undetermined], WITHOUT_TEXT_SHARE))
+            without_text = recent[lang == self.signals.undetermined]
+            if self.ds.item_media is not None:
+                # On 2026-12-03, two thirds of them were unreadable text: bot output, phishing, test posts.
+                without_text = without_text[self.ds.item_media[without_text]]
+            shares.append((without_text, WITHOUT_TEXT_SHARE))
         else:
             shares = [(recent, 1)]
         shares = [(items, share) for items, share in shares if len(items)]
