@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:dostr_nip19/dostr_nip19.dart';
 import 'package:dostr_string_color/dostr_string_color.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
 import 'feed_controller.dart';
@@ -389,6 +390,72 @@ class _MediaView extends StatelessWidget {
         ),
       ),
       MediaType.video => FeedVideo(media: media, pool: videos),
+      MediaType.youTube => _YouTubeVideo(media: media),
     };
+  }
+}
+
+/// YouTube plays in its own app; the feed shows the thumbnail.
+class _YouTubeVideo extends StatelessWidget {
+  const _YouTubeVideo({required this.media});
+
+  final Media media;
+
+  Future<void> _open(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = AppLocalizations.of(context).openFailed;
+    final opened = await launchUrl(
+      media.url,
+      mode: LaunchMode.externalApplication,
+    ).catchError((_) => false);
+    if (!opened) messenger.showSnackBar(SnackBar(content: Text(failed)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final poster = media.poster!;
+    return Semantics(
+      button: true,
+      label: AppLocalizations.of(context).watchOnYouTube,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _open(context),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image(
+              image: feedImage(context, poster),
+              fit: BoxFit.contain,
+              // Some videos, older ones mostly, have no maxresdefault.
+              errorBuilder: (context, _, _) => Image(
+                image: feedImage(context, poster.resolve('hqdefault.jpg')),
+                fit: BoxFit.contain,
+              ),
+            ),
+            const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 72,
+                    shadows: [Shadow(blurRadius: 16)],
+                  ),
+                  Text(
+                    'YouTube',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      shadows: [Shadow(blurRadius: 8)],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -40,6 +40,40 @@ void main() {
     expect(note.parts, isEmpty);
   });
 
+  test('a YouTube link leaves the text and shows its thumbnail', () {
+    final note = content('Watch on YouTube - https://youtu.be/JJdBnDCNzdU');
+    expect(note.plainText, 'Watch on YouTube -');
+    final video = note.media.single;
+    expect(video.type, MediaType.youTube);
+    expect(video.url.toString(), 'https://youtu.be/JJdBnDCNzdU');
+    expect(
+      video.poster.toString(),
+      'https://i.ytimg.com/vi/JJdBnDCNzdU/maxresdefault.jpg',
+    );
+  });
+
+  test('every form of YouTube link is a video, other YouTube links stay', () {
+    for (final link in [
+      'https://www.youtube.com/watch?v=JJdBnDCNzdU&t=42',
+      'https://m.youtube.com/watch?v=JJdBnDCNzdU',
+      'https://music.youtube.com/watch?v=JJdBnDCNzdU',
+      'https://youtube.com/shorts/JJdBnDCNzdU?feature=share',
+      'https://www.youtube.com/live/JJdBnDCNzdU',
+      'https://www.youtube-nocookie.com/embed/JJdBnDCNzdU',
+      'https://youtu.be/JJdBnDCNzdU?si=x1',
+    ]) {
+      final poster = content(link).media.single.poster!;
+      expect(poster.pathSegments[1], 'JJdBnDCNzdU', reason: link);
+    }
+    for (final link in [
+      'https://www.youtube.com/@channel',
+      'https://www.youtube.com/watch?v=short',
+      'https://notyoutube.com/watch?v=JJdBnDCNzdU',
+    ]) {
+      expect(content(link).media, isEmpty, reason: link);
+    }
+  });
+
   test('a picture note takes its images from imeta alone', () {
     final note = content(
       'Morning walk',

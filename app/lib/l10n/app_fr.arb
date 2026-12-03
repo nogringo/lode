@@ -9,5 +9,7 @@
   "hoursAgo": "{count} h",
   "daysAgo": "{count} j",
   "like": "J'aime",
-  "likeFailed": "Impossible de joindre Nostr. Réessaie."
+  "likeFailed": "Impossible de joindre Nostr. Réessaie.",
+  "watchOnYouTube": "Regarder sur YouTube",
+  "openFailed": "Impossible d'ouvrir la vidéo."
 }

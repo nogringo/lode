@@ -30,5 +30,7 @@
     }
   },
   "like": "Like",
-  "likeFailed": "Couldn't reach Nostr. Try again."
+  "likeFailed": "Couldn't reach Nostr. Try again.",
+  "watchOnYouTube": "Watch on YouTube",
+  "openFailed": "Couldn't open the video."
 }

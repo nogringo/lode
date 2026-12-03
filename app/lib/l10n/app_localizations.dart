@@ -158,6 +158,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t reach Nostr. Try again.'**
   String get likeFailed;
+
+  /// No description provided for @watchOnYouTube.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch on YouTube'**
+  String get watchOnYouTube;
+
+  /// No description provided for @openFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the video.'**
+  String get openFailed;
 }
 
 class _AppLocalizationsDelegate

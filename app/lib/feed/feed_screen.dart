@@ -80,15 +80,18 @@ class _FeedScreenState extends State<FeedScreen> {
       i <= index + _precacheAhead && i < items.length;
       i++
     ) {
-      final image = items[i].content.media
-          .where((m) => m.type == MediaType.image)
+      final still = items[i].content.media
+          .map(
+            (m) => switch (m.type) {
+              MediaType.image => m.url,
+              MediaType.youTube => m.poster,
+              MediaType.video => null,
+            },
+          )
+          .nonNulls
           .firstOrNull;
-      if (image != null) {
-        precacheImage(
-          feedImage(context, image.url),
-          context,
-          onError: (_, _) {},
-        );
+      if (still != null) {
+        precacheImage(feedImage(context, still), context, onError: (_, _) {});
       }
     }
   }

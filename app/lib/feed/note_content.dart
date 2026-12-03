@@ -1,6 +1,6 @@
 import 'package:dostr_nip01/dostr_nip01.dart';
 
-enum MediaType { image, video }
+enum MediaType { image, video, youTube }
 
 class Media {
   const Media({
@@ -14,7 +14,7 @@ class Media {
   final MediaType type;
   final double? aspectRatio;
 
-  /// A still image of a video, from its `imeta` tag.
+  /// A still image of a video, from its `imeta` tag or YouTube.
   final Uri? poster;
 }
 
@@ -81,10 +81,9 @@ class NoteContent {
     }
     text = text.replaceAllMapped(_url, (match) {
       final raw = _trimTrailing(match[0]!);
-      final url = Uri.tryParse(raw);
-      final type = url == null ? null : described[raw]?.type ?? _typeOf(url);
-      if (url == null || type == null) return match[0]!;
-      add(described[raw] ?? Media(url: url, type: type));
+      final item = described[raw] ?? _linkedMedia(Uri.tryParse(raw));
+      if (item == null) return match[0]!;
+      add(item);
       return match[0]!.substring(raw.length);
     });
     for (final item in described.values) {
@@ -139,6 +138,35 @@ MediaType? _typeOf(Uri url, [String? mime]) {
   if (_videoExtensions.contains(extension)) return MediaType.video;
   return null;
 }
+
+Media? _linkedMedia(Uri? url) {
+  if (url == null) return null;
+  if (_typeOf(url) case final type?) return Media(url: url, type: type);
+  if (_youTubeId(url) case final id?) {
+    return Media(
+      url: url,
+      type: MediaType.youTube,
+      poster: Uri.https('i.ytimg.com', '/vi/$id/maxresdefault.jpg'),
+    );
+  }
+  return null;
+}
+
+String? _youTubeId(Uri url) {
+  final id = switch (url.host.replaceFirst(_youTubeSubdomain, '')) {
+    'youtu.be' => url.pathSegments.firstOrNull,
+    'youtube.com' || 'youtube-nocookie.com' => switch (url.pathSegments) {
+      ['watch'] => url.queryParameters['v'],
+      ['shorts' || 'live' || 'embed', final id, ...] => id,
+      _ => null,
+    },
+    _ => null,
+  };
+  return id != null && _youTubeIdPattern.hasMatch(id) ? id : null;
+}
+
+final _youTubeSubdomain = RegExp(r'^(?:www|m|music)\.');
+final _youTubeIdPattern = RegExp(r'^[\w-]{11}$');
 
 String _trimTrailing(String url) =>
     url.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');

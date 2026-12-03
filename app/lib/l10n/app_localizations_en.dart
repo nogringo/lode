@@ -46,4 +46,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get likeFailed => 'Couldn\'t reach Nostr. Try again.';
+
+  @override
+  String get watchOnYouTube => 'Watch on YouTube';
+
+  @override
+  String get openFailed => 'Couldn\'t open the video.';
 }
