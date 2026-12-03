@@ -161,6 +161,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.0"
+  dostr_nip49:
+    dependency: "direct main"
+    description:
+      name: dostr_nip49
+      sha256: "6b6f260526c05b56c9498e82e0705bc1e4644fa9d701bf003e62b8d1dfbf1245"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   dostr_relay_url:
     dependency: transitive
     description:
@@ -801,6 +809,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  unorm_dart:
+    dependency: transitive
+    description:
+      name: unorm_dart
+      sha256: aed23e9145c2998dfeafc2a0aa6d8d4a44e97427a826db80b587a2d6688f69a8
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.4"
   uri_parser:
     dependency: transitive
     description:

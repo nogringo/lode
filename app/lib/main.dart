@@ -23,60 +23,95 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   quitPlayersLeftByHotRestart();
   MediaKit.ensureInitialized();
-  final signer = await loadOrCreateIdentity();
-  final api = LodeApi(server: Uri.parse(lodeServer), signer: signer);
-  final languages = [
-    for (final locale in PlatformDispatcher.instance.locales)
-      locale.toLanguageTag(),
-  ];
-  final nostr = NostrClient();
   final support = (await getApplicationSupportDirectory()).path;
-  final likes = Likes(
-    signer: signer,
-    send: nostr.send,
-    file: JsonFile(File('$support/likes.json')),
-  );
-  await likes.load();
-  final settings = await Settings.load(
-    JsonFile(File('$support/settings.json')),
-  );
+  final (identity, settings) = await (
+    Identity.load(),
+    Settings.load(JsonFile(File('$support/settings.json'))),
+  ).wait;
   ImageDiskCache.shared.prune().ignore();
   runApp(
     LodeApp(
-      controller: FeedController(
-        api: api,
-        languages: languages,
-        settings: settings,
-      ),
-      likes: likes,
+      identity: identity,
       settings: settings,
-      nostr: nostr,
+      nostr: NostrClient(),
+      likesFile: JsonFile(File('$support/likes.json')),
+      languages: [
+        for (final locale in PlatformDispatcher.instance.locales)
+          locale.toLanguageTag(),
+      ],
     ),
   );
 }
 
-class LodeApp extends StatelessWidget {
+class LodeApp extends StatefulWidget {
   const LodeApp({
     super.key,
-    required this.controller,
-    required this.likes,
+    required this.identity,
     required this.settings,
     required this.nostr,
+    required this.likesFile,
+    required this.languages,
   });
 
-  final FeedController controller;
-  final Likes likes;
+  final Identity identity;
   final Settings settings;
   final NostrClient nostr;
+  final JsonFile likesFile;
+  final List<String> languages;
+
+  @override
+  State<LodeApp> createState() => _LodeAppState();
+}
+
+class _LodeAppState extends State<LodeApp> {
+  late _Session _session = _open();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.identity.addListener(_onKeyReplaced);
+  }
+
+  @override
+  void dispose() {
+    widget.identity.removeListener(_onKeyReplaced);
+    _session.close();
+    super.dispose();
+  }
+
+  _Session _open() {
+    final signer = widget.identity.signer;
+    return _Session(
+      feed: FeedController(
+        api: LodeApi(server: Uri.parse(lodeServer), signer: signer),
+        languages: widget.languages,
+        settings: widget.settings,
+      ),
+      likes: Likes(
+        signer: signer,
+        send: widget.nostr.send,
+        file: widget.likesFile,
+      )..load().ignore(),
+    );
+  }
+
+  // Everything the old key signed for goes with it, and the feed starts over.
+  void _onKeyReplaced() {
+    final previous = _session;
+    setState(() => _session = _open());
+    WidgetsBinding.instance.addPostFrameCallback((_) => previous.close());
+  }
 
   @override
   Widget build(BuildContext context) {
     return LodeMaterialApp(
       home: FeedScreen(
-        controller: controller,
-        likes: likes,
-        settings: settings,
-        authors: nostr,
+        key: ValueKey(widget.identity.signer.publicKey),
+        controller: _session.feed,
+        likes: _session.likes,
+        settings: widget.settings,
+        identity: widget.identity,
+        authors: widget.nostr,
       ),
     );
   }
@@ -104,5 +139,18 @@ class LodeMaterialApp extends StatelessWidget {
       navigatorObservers: [pagerRoutes],
       home: home,
     );
+  }
+}
+
+class _Session {
+  _Session({required this.feed, required this.likes});
+
+  final FeedController feed;
+  final Likes likes;
+
+  /// Sends the views still pending, under the key that saw them.
+  void close() {
+    likes.dispose();
+    feed.onHidden().whenComplete(feed.dispose).ignore();
   }
 }

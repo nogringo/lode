@@ -13,6 +13,7 @@ dependencies:
   dostr_fetchers: ^0.1.0
   dostr_nip01: ^0.1.1
   dostr_nip19: ^0.1.0
+  dostr_nip49: ^0.1.0
   dostr_signer: ^0.2.0
   dostr_string_color: ^0.1.0
   flutter:

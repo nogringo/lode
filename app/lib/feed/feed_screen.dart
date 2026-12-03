@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account/settings_screen.dart';
 import '../api/lode_api.dart';
+import '../identity.dart';
 import '../l10n/app_localizations.dart';
 import '../profile/author_controller.dart';
 import '../profile/profile_screen.dart';
@@ -16,12 +17,14 @@ class FeedScreen extends StatefulWidget {
     required this.controller,
     required this.likes,
     required this.settings,
+    required this.identity,
     required this.authors,
   });
 
   final FeedController controller;
   final Likes likes;
   final Settings settings;
+  final Identity identity;
   final AuthorSource authors;
 
   @override
@@ -30,6 +33,8 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   late final AppLifecycleListener _lifecycle;
+
+  static const _likesBeforeBackup = 3;
 
   FeedController get controller => widget.controller;
 
@@ -40,13 +45,32 @@ class _FeedScreenState extends State<FeedScreen> {
       onHide: () => controller.onHidden(),
       onShow: controller.onShown,
     );
+    widget.likes.addListener(_suggestBackup);
     controller.loadMore();
   }
 
   @override
   void dispose() {
+    widget.likes.removeListener(_suggestBackup);
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  void _suggestBackup() {
+    final FeedScreen(:likes, :settings, :identity) = widget;
+    if (!mounted ||
+        likes.count < _likesBeforeBackup ||
+        settings.backupOffered ||
+        settings.backedUp) {
+      return;
+    }
+    settings.backupOffered = true;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => BackupSuggestion(
+        onBackUp: () => openBackup(this.context, identity, settings),
+      ),
+    );
   }
 
   // Time in the settings says nothing about the note under them.
@@ -54,7 +78,10 @@ class _FeedScreenState extends State<FeedScreen> {
     controller.onHidden();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => SettingsScreen(settings: widget.settings),
+        builder: (context) => SettingsScreen(
+          settings: widget.settings,
+          identity: widget.identity,
+        ),
       ),
     );
     if (mounted) controller.onShown();

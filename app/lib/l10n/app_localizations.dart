@@ -224,6 +224,186 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show what authors mark as sensitive, such as nudity.'**
   String get sensitiveContentHint;
+
+  /// No description provided for @yourKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Nostr key'**
+  String get yourKey;
+
+  /// No description provided for @backUpKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up my key'**
+  String get backUpKey;
+
+  /// No description provided for @keyBackedUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed up'**
+  String get keyBackedUp;
+
+  /// No description provided for @keyNotBackedUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Not backed up yet'**
+  String get keyNotBackedUp;
+
+  /// No description provided for @restoreKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore a key'**
+  String get restoreKey;
+
+  /// No description provided for @restoreKeyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'From an nsec or an ncryptsec'**
+  String get restoreKeyHint;
+
+  /// No description provided for @backupIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'This key is your Nostr account: Lode made it for you and signs your likes with it. Without a copy, the account goes with this phone.'**
+  String get backupIntro;
+
+  /// No description provided for @backupPasswordIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock it with a password, then keep the result in a password manager. You will need both to restore it.'**
+  String get backupPasswordIntro;
+
+  /// No description provided for @password.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get password;
+
+  /// No description provided for @confirmPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm the password'**
+  String get confirmPassword;
+
+  /// No description provided for @passwordsDiffer.
+  ///
+  /// In en, this message translates to:
+  /// **'The passwords differ.'**
+  String get passwordsDiffer;
+
+  /// No description provided for @lockKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock my key'**
+  String get lockKey;
+
+  /// No description provided for @lockedKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Your locked key (ncryptsec)'**
+  String get lockedKey;
+
+  /// No description provided for @plainKeyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Without a password (nsec)'**
+  String get plainKeyTitle;
+
+  /// No description provided for @plainKeyWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone who sees it can post as you. Only copy it into a place you trust.'**
+  String get plainKeyWarning;
+
+  /// No description provided for @showKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the key'**
+  String get showKey;
+
+  /// No description provided for @restoreIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a key you saved, an nsec or an ncryptsec. It replaces this phone\'s key.'**
+  String get restoreIntro;
+
+  /// No description provided for @keyField.
+  ///
+  /// In en, this message translates to:
+  /// **'Key'**
+  String get keyField;
+
+  /// No description provided for @keyInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This is neither an nsec nor an ncryptsec.'**
+  String get keyInvalid;
+
+  /// No description provided for @wrongPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong password.'**
+  String get wrongPassword;
+
+  /// No description provided for @restore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get restore;
+
+  /// No description provided for @replaceKeyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace this phone\'s key?'**
+  String get replaceKeyTitle;
+
+  /// No description provided for @replaceKeyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Lode will use the restored key from now on, and your feed starts over.'**
+  String get replaceKeyBody;
+
+  /// No description provided for @replaceKeyUnsaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The current key is not backed up: its account will be lost.'**
+  String get replaceKeyUnsaved;
+
+  /// No description provided for @cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancel;
+
+  /// No description provided for @replace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get replace;
+
+  /// No description provided for @backupSuggestionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your account'**
+  String get backupSuggestionTitle;
+
+  /// No description provided for @backupSuggestionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Lode made you a Nostr account to publish your likes. Back up its key to find it again on another phone.'**
+  String get backupSuggestionBody;
+
+  /// No description provided for @later.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get later;
+
+  /// No description provided for @backUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up'**
+  String get backUp;
 }
 
 class _AppLocalizationsDelegate

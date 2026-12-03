@@ -7,6 +7,7 @@ import 'package:lode/api/lode_api.dart';
 import 'package:lode/feed/feed_controller.dart';
 import 'package:lode/feed/feed_screen.dart';
 import 'package:lode/feed/likes.dart';
+import 'package:lode/identity.dart';
 import 'package:lode/settings.dart';
 
 import 'support.dart';
@@ -56,6 +57,7 @@ void main() {
       controller: controller,
       likes: likes,
       settings: settings,
+      identity: Identity(newSigner()),
       authors: FakeAuthors(notes: [noteBy(alice, 'Older note by Alice')]),
     ),
   );
@@ -87,5 +89,35 @@ void main() {
     await tester.fling(find.text('Alice'), const Offset(0, -600), 2000);
     await tester.pumpAndSettle();
     expect(richText('Older note by Alice'), findsOneWidget);
+  });
+
+  testWidgets('the third like suggests backing up the key, only once', (
+    tester,
+  ) async {
+    await showFeed(tester);
+    for (final note in notes) {
+      await likes.like(note);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Keep your account'), findsOneWidget);
+    expect(settings.backupOffered, isTrue);
+
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    await likes.like(noteBy('d' * 64, 'Fourth note'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep your account'), findsNothing);
+  });
+
+  testWidgets('a viewer who backed up their key is not asked to', (
+    tester,
+  ) async {
+    settings.backedUp = true;
+    await showFeed(tester);
+    for (final note in notes) {
+      await likes.like(note);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Keep your account'), findsNothing);
   });
 }

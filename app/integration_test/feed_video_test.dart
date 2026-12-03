@@ -10,6 +10,7 @@ import 'package:lode/api/lode_api.dart';
 import 'package:lode/feed/feed_controller.dart';
 import 'package:lode/feed/feed_screen.dart';
 import 'package:lode/feed/likes.dart';
+import 'package:lode/identity.dart';
 import 'package:lode/main.dart';
 import 'package:lode/nostr/nostr_client.dart';
 import 'package:lode/settings.dart';
@@ -54,6 +55,7 @@ void main() {
           ),
           likes: likes,
           settings: settings,
+          identity: Identity(signer),
           authors: NostrClient(),
         ),
       ),

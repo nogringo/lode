@@ -84,4 +84,101 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sensitiveContentHint =>
       'Show what authors mark as sensitive, such as nudity.';
+
+  @override
+  String get yourKey => 'Your Nostr key';
+
+  @override
+  String get backUpKey => 'Back up my key';
+
+  @override
+  String get keyBackedUp => 'Backed up';
+
+  @override
+  String get keyNotBackedUp => 'Not backed up yet';
+
+  @override
+  String get restoreKey => 'Restore a key';
+
+  @override
+  String get restoreKeyHint => 'From an nsec or an ncryptsec';
+
+  @override
+  String get backupIntro =>
+      'This key is your Nostr account: Lode made it for you and signs your likes with it. Without a copy, the account goes with this phone.';
+
+  @override
+  String get backupPasswordIntro =>
+      'Lock it with a password, then keep the result in a password manager. You will need both to restore it.';
+
+  @override
+  String get password => 'Password';
+
+  @override
+  String get confirmPassword => 'Confirm the password';
+
+  @override
+  String get passwordsDiffer => 'The passwords differ.';
+
+  @override
+  String get lockKey => 'Lock my key';
+
+  @override
+  String get lockedKey => 'Your locked key (ncryptsec)';
+
+  @override
+  String get plainKeyTitle => 'Without a password (nsec)';
+
+  @override
+  String get plainKeyWarning =>
+      'Anyone who sees it can post as you. Only copy it into a place you trust.';
+
+  @override
+  String get showKey => 'Show the key';
+
+  @override
+  String get restoreIntro =>
+      'Paste a key you saved, an nsec or an ncryptsec. It replaces this phone\'s key.';
+
+  @override
+  String get keyField => 'Key';
+
+  @override
+  String get keyInvalid => 'This is neither an nsec nor an ncryptsec.';
+
+  @override
+  String get wrongPassword => 'Wrong password.';
+
+  @override
+  String get restore => 'Restore';
+
+  @override
+  String get replaceKeyTitle => 'Replace this phone\'s key?';
+
+  @override
+  String get replaceKeyBody =>
+      'Lode will use the restored key from now on, and your feed starts over.';
+
+  @override
+  String get replaceKeyUnsaved =>
+      'The current key is not backed up: its account will be lost.';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get replace => 'Replace';
+
+  @override
+  String get backupSuggestionTitle => 'Keep your account';
+
+  @override
+  String get backupSuggestionBody =>
+      'Lode made you a Nostr account to publish your likes. Back up its key to find it again on another phone.';
+
+  @override
+  String get later => 'Later';
+
+  @override
+  String get backUp => 'Back up';
 }
