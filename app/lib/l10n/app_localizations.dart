@@ -146,6 +146,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} d'**
   String daysAgo(int count);
+
+  /// No description provided for @like.
+  ///
+  /// In en, this message translates to:
+  /// **'Like'**
+  String get like;
+
+  /// No description provided for @likeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t reach Nostr. Try again.'**
+  String get likeFailed;
 }
 
 class _AppLocalizationsDelegate

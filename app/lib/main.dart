@@ -7,8 +7,10 @@ import 'api/lode_api.dart';
 import 'config.dart';
 import 'feed/feed_controller.dart';
 import 'feed/feed_screen.dart';
+import 'feed/likes.dart';
 import 'identity.dart';
 import 'l10n/app_localizations.dart';
+import 'nostr/nostr_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,15 +18,23 @@ Future<void> main() async {
   final signer = await loadOrCreateIdentity();
   final api = LodeApi(server: Uri.parse(lodeServer), signer: signer);
   final languages = [
-    for (final locale in PlatformDispatcher.instance.locales) locale.toLanguageTag(),
+    for (final locale in PlatformDispatcher.instance.locales)
+      locale.toLanguageTag(),
   ];
-  runApp(LodeApp(controller: FeedController(api: api, languages: languages)));
+  final nostr = NostrClient();
+  runApp(
+    LodeApp(
+      controller: FeedController(api: api, languages: languages),
+      likes: Likes(signer: signer, send: nostr.send),
+    ),
+  );
 }
 
 class LodeApp extends StatelessWidget {
-  const LodeApp({super.key, required this.controller});
+  const LodeApp({super.key, required this.controller, required this.likes});
 
   final FeedController controller;
+  final Likes likes;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +50,7 @@ class LodeApp extends StatelessWidget {
         ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
-      home: FeedScreen(controller: controller),
+      home: FeedScreen(controller: controller, likes: likes),
     );
   }
 }

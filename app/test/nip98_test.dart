@@ -8,7 +8,9 @@ import 'package:lode/api/nip98.dart';
 
 Nip01Event decode(String header) {
   expect(header, startsWith('Nostr '));
-  return Nip01Event.fromJson(jsonDecode(utf8.decode(base64.decode(header.substring(6)))));
+  return Nip01Event.fromJson(
+    jsonDecode(utf8.decode(base64.decode(header.substring(6)))),
+  );
 }
 
 void main() {
@@ -28,7 +30,9 @@ void main() {
 
   test('a body is bound by its sha256', () async {
     final body = utf8.encode('{"views":[]}');
-    final event = decode(await nip98Authorization(signer, url, 'POST', body: body));
+    final event = decode(
+      await nip98Authorization(signer, url, 'POST', body: body),
+    );
     expect(event.tags.last, ['payload', sha256.convert(body).toString()]);
   });
 }

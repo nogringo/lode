@@ -40,4 +40,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String daysAgo(int count) {
     return '$count d';
   }
+
+  @override
+  String get like => 'Like';
+
+  @override
+  String get likeFailed => 'Couldn\'t reach Nostr. Try again.';
 }

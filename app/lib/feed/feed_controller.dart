@@ -44,12 +44,16 @@ class FeedController extends Controller {
     try {
       final page = await api.feed(limit: feedPageSize, languages: languages);
       for (final event in page.events) {
-        if (_ids.add(event.id)) items.add(FeedItem(event, page.profiles[event.pubkey]));
+        if (_ids.add(event.id)) {
+          items.add(FeedItem(event, page.profiles[event.pubkey]));
+        }
       }
       exhausted = page.events.isEmpty;
       // The page view reports page changes only: not the page it opens on, nor
       // a loading page that turns into a note under the viewer's eyes.
-      if (_page < items.length && !tracker.showing) tracker.show(items[_page].event.id);
+      if (_page < items.length && !tracker.showing) {
+        tracker.show(items[_page].event.id);
+      }
     } catch (e) {
       error = e;
     } finally {

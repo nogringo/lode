@@ -34,7 +34,13 @@ class FeedVideo extends StatelessWidget {
                   fill: Colors.transparent,
                 ),
               if (player == null || pool.isPausedByViewer(media.url))
-                const Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 72)),
+                const Center(
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white70,
+                    size: 72,
+                  ),
+                ),
             ],
           ),
         );

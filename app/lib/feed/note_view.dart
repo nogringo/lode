@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_localizations.dart';
 import 'feed_controller.dart';
 import 'feed_video.dart';
+import 'likes.dart';
 import 'note_content.dart';
 import 'video_pool.dart';
 
@@ -21,65 +22,78 @@ ImageProvider feedImage(BuildContext context, Uri url) {
 }
 
 class NoteView extends StatelessWidget {
-  const NoteView({super.key, required this.item, required this.videos});
+  const NoteView({
+    super.key,
+    required this.item,
+    required this.videos,
+    required this.likes,
+  });
 
   final FeedItem item;
   final VideoPool<MediaKitPlayer> videos;
+  final Likes likes;
 
   @override
   Widget build(BuildContext context) {
     final media = item.content.media;
-    return ColoredBox(
-      color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (media.isNotEmpty) ...[
-            _MediaGallery(media: media, videos: videos),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black87],
+    return GestureDetector(
+      onDoubleTap: () => _send(context, likes.like(item.event)),
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (media.isNotEmpty) ...[
+              _MediaGallery(media: media, videos: videos),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black87],
+                    ),
                   ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Author(item: item),
-                        if (item.content.parts.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          _NoteText(content: item.content, fontSize: 16, maxLines: 4),
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _Author(item: item, likes: likes),
+                          if (item.content.parts.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            _NoteText(
+                              content: item.content,
+                              fontSize: 16,
+                              maxLines: 4,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ] else
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _FittedText(content: item.content)),
-                    const SizedBox(height: 16),
-                    _Author(item: item),
-                  ],
+            ] else
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _FittedText(content: item.content)),
+                      const SizedBox(height: 16),
+                      _Author(item: item, likes: likes),
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -106,7 +120,11 @@ class _FittedText extends StatelessWidget {
       builder: (context, constraints) {
         final fontSize = _fontSize;
         final readMoreHeight = fontSize * 2.5;
-        final lines = max(1, ((constraints.maxHeight - readMoreHeight) / (fontSize * _lineHeight)).floor());
+        final lines = max(
+          1,
+          ((constraints.maxHeight - readMoreHeight) / (fontSize * _lineHeight))
+              .floor(),
+        );
         final painter = TextPainter(
           text: TextSpan(
             text: [?content.title, content.plainText].join('\n'),
@@ -151,7 +169,11 @@ void _showFullText(BuildContext context, NoteContent content) {
 }
 
 class _NoteText extends StatelessWidget {
-  const _NoteText({required this.content, required this.fontSize, this.maxLines});
+  const _NoteText({
+    required this.content,
+    required this.fontSize,
+    this.maxLines,
+  });
 
   final NoteContent content;
   final double fontSize;
@@ -170,7 +192,10 @@ class _NoteText extends StatelessWidget {
         style: style,
         children: [
           if (content.title case final title?)
-            TextSpan(text: '$title\n', style: const TextStyle(fontWeight: FontWeight.bold)),
+            TextSpan(
+              text: '$title\n',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
           for (final part in content.parts)
             switch (part) {
               PlainText(:final text) => TextSpan(text: text),
@@ -192,7 +217,12 @@ class _NoteText extends StatelessWidget {
     if (!content.isHighlight) return text;
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 3)),
+        border: Border(
+          left: BorderSide(
+            color: Theme.of(context).colorScheme.primary,
+            width: 3,
+          ),
+        ),
       ),
       child: Padding(padding: const EdgeInsets.only(left: 12), child: text),
     );
@@ -200,9 +230,10 @@ class _NoteText extends StatelessWidget {
 }
 
 class _Author extends StatelessWidget {
-  const _Author({required this.item});
+  const _Author({required this.item, required this.likes});
 
   final FeedItem item;
+  final Likes likes;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +248,9 @@ class _Author extends StatelessWidget {
         CircleAvatar(
           radius: 18,
           backgroundColor: color,
-          foregroundImage: picture != null && picture.hasScheme ? feedImage(context, picture) : null,
+          foregroundImage: picture != null && picture.hasScheme
+              ? feedImage(context, picture)
+              : null,
           child: Text(name.characters.first.toUpperCase()),
         ),
         const SizedBox(width: 10),
@@ -226,19 +259,50 @@ class _Author extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         const SizedBox(width: 8),
-        Text(_age(context, item.event.createdAt), style: const TextStyle(color: Colors.white70)),
+        Text(
+          _age(context, item.event.createdAt),
+          style: const TextStyle(color: Colors.white70),
+        ),
+        const Spacer(),
+        ListenableBuilder(
+          listenable: likes,
+          builder: (context, _) {
+            final liked = likes.isLiked(item.event.id);
+            return IconButton(
+              tooltip: AppLocalizations.of(context).like,
+              onPressed: () => _send(context, likes.toggle(item.event)),
+              icon: Icon(
+                liked ? Icons.favorite : Icons.favorite_border,
+                color: liked ? Colors.redAccent : Colors.white,
+                size: 30,
+              ),
+            );
+          },
+        ),
       ],
     );
   }
 }
 
+/// The heart changes at once; only a like that reached no relay says so.
+Future<void> _send(BuildContext context, Future<bool> sending) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final failed = AppLocalizations.of(context).likeFailed;
+  if (!await sending) messenger.showSnackBar(SnackBar(content: Text(failed)));
+}
+
 String _age(BuildContext context, int createdAt) {
   final l10n = AppLocalizations.of(context);
-  final age = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(createdAt * 1000));
+  final age = DateTime.now().difference(
+    DateTime.fromMillisecondsSinceEpoch(createdAt * 1000),
+  );
   if (age.inHours < 1) return l10n.minutesAgo(max(age.inMinutes, 1));
   if (age.inDays < 1) return l10n.hoursAgo(age.inHours);
   return l10n.daysAgo(age.inDays);
@@ -260,14 +324,17 @@ class _MediaGalleryState extends State<_MediaGallery> {
   @override
   Widget build(BuildContext context) {
     final media = widget.media;
-    if (media.length == 1) return _MediaView(media: media.first, videos: widget.videos);
+    if (media.length == 1) {
+      return _MediaView(media: media.first, videos: widget.videos);
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
         PageView.builder(
           itemCount: media.length,
           onPageChanged: (page) => setState(() => _page = page),
-          itemBuilder: (context, index) => _MediaView(media: media[index], videos: widget.videos),
+          itemBuilder: (context, index) =>
+              _MediaView(media: media[index], videos: widget.videos),
         ),
         SafeArea(
           child: Align(
@@ -275,10 +342,19 @@ class _MediaGalleryState extends State<_MediaGallery> {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: DecoratedBox(
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Text('${_page + 1}/${media.length}', style: const TextStyle(color: Colors.white)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    '${_page + 1}/${media.length}',
+                    style: const TextStyle(color: Colors.white),
+                  ),
                 ),
               ),
             ),
@@ -301,9 +377,16 @@ class _MediaView extends StatelessWidget {
       MediaType.image => Image(
         image: feedImage(context, media.url),
         fit: BoxFit.contain,
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : const Center(child: CircularProgressIndicator()),
-        errorBuilder: (_, _, _) => const Center(child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48)),
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : const Center(child: CircularProgressIndicator()),
+        errorBuilder: (_, _, _) => const Center(
+          child: Icon(
+            Icons.broken_image_outlined,
+            color: Colors.white54,
+            size: 48,
+          ),
+        ),
       ),
       MediaType.video => FeedVideo(media: media, pool: videos),
     };

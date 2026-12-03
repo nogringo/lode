@@ -6,9 +6,29 @@
   "retry": "Retry",
   "readMore": "Read more",
   "minutesAgo": "{count} min",
-  "@minutesAgo": {"placeholders": {"count": {"type": "int"}}},
+  "@minutesAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "hoursAgo": "{count} h",
-  "@hoursAgo": {"placeholders": {"count": {"type": "int"}}},
+  "@hoursAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "daysAgo": "{count} d",
-  "@daysAgo": {"placeholders": {"count": {"type": "int"}}}
+  "@daysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "like": "Like",
+  "likeFailed": "Couldn't reach Nostr. Try again."
 }

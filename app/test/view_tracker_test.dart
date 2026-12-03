@@ -43,17 +43,20 @@ void main() {
     expect(tracker.pending.map((v) => v.duration.inSeconds), [1, 3]);
   });
 
-  test('views go out once a batch is full, and come back when sending fails', () async {
-    failing = true;
-    for (final id in ['a', 'b', 'c', 'd']) {
-      tracker.show(id);
-    }
-    await tracker.flush();
-    expect(sent, isEmpty);
-    expect(tracker.pending.map((v) => v.id), ['a', 'b', 'c']);
-    failing = false;
-    await tracker.flush();
-    expect(sent.single.map((v) => v.id), ['a', 'b', 'c']);
-    expect(tracker.pending, isEmpty);
-  });
+  test(
+    'views go out once a batch is full, and come back when sending fails',
+    () async {
+      failing = true;
+      for (final id in ['a', 'b', 'c', 'd']) {
+        tracker.show(id);
+      }
+      await tracker.flush();
+      expect(sent, isEmpty);
+      expect(tracker.pending.map((v) => v.id), ['a', 'b', 'c']);
+      failing = false;
+      await tracker.flush();
+      expect(sent.single.map((v) => v.id), ['a', 'b', 'c']);
+      expect(tracker.pending, isEmpty);
+    },
+  );
 }

@@ -86,7 +86,10 @@ class NoteContent {
       add(item);
     }
     text = text
-        .replaceAllMapped(_profileReference, (m) => '@${m[1]!.substring(0, 12)}...')
+        .replaceAllMapped(
+          _profileReference,
+          (m) => '@${m[1]!.substring(0, 12)}...',
+        )
         .replaceAll(_eventReference, '')
         .replaceAll(RegExp(r'[ \t]+\n'), '\n')
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
@@ -104,9 +107,13 @@ const _articleKind = 30023;
 const _highlightKind = 9802;
 
 final _url = RegExp(r'''https?://[^\s<>"'`]+''');
-final _profileReference = RegExp(r'nostr:((?:npub1|nprofile1)[02-9ac-hj-np-z]+)');
+final _profileReference = RegExp(
+  r'nostr:((?:npub1|nprofile1)[02-9ac-hj-np-z]+)',
+);
 // Quoted notes come later; until then their reference is noise.
-final _eventReference = RegExp(r'nostr:(?:note1|nevent1|naddr1)[02-9ac-hj-np-z]+');
+final _eventReference = RegExp(
+  r'nostr:(?:note1|nevent1|naddr1)[02-9ac-hj-np-z]+',
+);
 final _shortcode = RegExp(r':([A-Za-z0-9_+-]+):');
 
 const _imageExtensions = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'heic'};
@@ -128,7 +135,8 @@ MediaType? _typeOf(Uri url, [String? mime]) {
   return null;
 }
 
-String _trimTrailing(String url) => url.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
+String _trimTrailing(String url) =>
+    url.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
 
 String? _tag(List<List<String>> tags, String name) {
   for (final tag in tags) {
@@ -154,7 +162,10 @@ Map<String, Media> _imetaByUrl(List<List<String>> tags) {
     for (final field in tag.skip(1)) {
       final space = field.indexOf(' ');
       if (space > 0) {
-        fields.putIfAbsent(field.substring(0, space), () => field.substring(space + 1));
+        fields.putIfAbsent(
+          field.substring(0, space),
+          () => field.substring(space + 1),
+        );
       }
     }
     final url = Uri.tryParse(fields['url'] ?? '');
@@ -196,7 +207,9 @@ List<TextPart> _parts(String text, Map<String, Uri> emojis) {
   for (final match in _shortcode.allMatches(text)) {
     final url = emojis[match[1]];
     if (url == null) continue;
-    if (match.start > start) parts.add(PlainText(text.substring(start, match.start)));
+    if (match.start > start) {
+      parts.add(PlainText(text.substring(start, match.start)));
+    }
     parts.add(CustomEmoji(match[1]!, url));
     start = match.end;
   }

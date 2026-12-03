@@ -100,7 +100,9 @@ class MediaKitPlayer implements PoolPlayer {
   }
 
   // Short clips need little read-ahead; mpv's default is 32 MB per player.
-  final player = Player(configuration: const PlayerConfiguration(bufferSize: 16 * 1024 * 1024));
+  final player = Player(
+    configuration: const PlayerConfiguration(bufferSize: 16 * 1024 * 1024),
+  );
   late final VideoController controller;
 
   @override

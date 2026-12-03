@@ -7,5 +7,7 @@
   "readMore": "Lire la suite",
   "minutesAgo": "{count} min",
   "hoursAgo": "{count} h",
-  "daysAgo": "{count} j"
+  "daysAgo": "{count} j",
+  "like": "J'aime",
+  "likeFailed": "Impossible de joindre Nostr. Réessaie."
 }
