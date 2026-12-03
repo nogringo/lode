@@ -98,11 +98,7 @@ class _BlockedAuthorState extends State<_BlockedAuthor> {
         };
         return ListTile(
           leading: AuthorAvatar(pubkey: pubkey, profile: profile),
-          title: Text(
-            displayName(pubkey, profile),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          title: AuthorName(pubkey: pubkey, profile: profile),
           trailing: TextButton(
             onPressed: () => warnIfUnsent(context, blocked.toggle(pubkey)),
             child: Text(

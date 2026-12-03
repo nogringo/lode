@@ -4,6 +4,7 @@ import 'package:lode/feed/feed_controller.dart';
 import 'package:lode/feed/note_view.dart';
 import 'package:lode/feed/video_pool.dart';
 import 'package:lode/l10n/app_localizations.dart';
+import 'package:lode/nostr/profile.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
@@ -61,5 +62,25 @@ void main() {
     await showNote(tester, 'gm', textScale: 2);
     expect(tester.takeException(), isNull);
     expect(find.text('Read more'), findsNothing);
+  });
+
+  testWidgets('a name draws its custom emoji', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthorName(
+          pubkey: 'a' * 64,
+          profile: Profile(
+            name: '8Bit :linux:',
+            emojis: {'linux': Uri.parse('https://emoji.example/linux.png')},
+          ),
+        ),
+      ),
+    );
+    expect(richText('8Bit'), findsOne);
+    expect(richText(':linux:'), findsNothing);
+    expect(
+      find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'linux'),
+      findsOne,
+    );
   });
 }

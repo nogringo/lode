@@ -1,6 +1,7 @@
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 
+import '../nostr/emoji.dart';
 import '../nostr/profile.dart';
 
 enum MediaType { image, video, youTube }
@@ -119,7 +120,7 @@ class NoteContent {
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
     return NoteContent(
-      parts: _parts(text, _emojis(event.tags)),
+      parts: _parts(text, customEmojis(event.tags)),
       media: media,
       title: _tag(event.tags, 'title'),
       isHighlight: event.kind == _highlightKind,
@@ -152,7 +153,7 @@ String shortReferences(
 
 String _mention(String entity, Map<String, Profile> mentioned) {
   final pubkey = _pubkeyOf(entity);
-  if (mentioned[pubkey]?.name case final name?) return '@$name';
+  if (mentioned[pubkey]?.plainName case final name?) return '@$name';
   // An nprofile opens on its relay hints, the same for many people.
   final code = pubkey == null ? entity : Npub(pubkey).encode();
   return '@${code.substring(0, 12)}...';
@@ -197,8 +198,6 @@ String? _pubkeyOf(String entity) => switch (Nip19Entity.tryDecode(entity)) {
   _ => null,
 };
 
-final _shortcode = RegExp(r':([A-Za-z0-9_+-]+):');
-
 const _imageExtensions = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'heic'};
 const _videoExtensions = {'mp4', 'mov', 'webm', 'm3u8', 'm4v'};
 
@@ -222,13 +221,27 @@ Media? _linkedMedia(Uri? url) {
   if (url == null) return null;
   if (_typeOf(url) case final type?) return Media(url: url, type: type);
   if (_youTubeId(url) case final id?) {
+    final still = url.pathSegments.firstOrNull == 'shorts'
+        ? _youTubeStills.first
+        : _youTubeStills[1];
     return Media(
       url: url,
       type: MediaType.youTube,
-      poster: Uri.https('i.ytimg.com', '/vi/$id/maxresdefault.jpg'),
+      poster: Uri.https('i.ytimg.com', '/vi/$id/$still'),
     );
   }
   return null;
+}
+
+// maxresdefault frames a Short in a 16:9 picture of its own; oar2 keeps it
+// upright but exists for few other videos. Old videos lack maxresdefault.
+const _youTubeStills = ['oar2.jpg', 'maxresdefault.jpg', 'hqdefault.jpg'];
+
+/// The still to show when YouTube has no [poster], if it has another.
+Uri? nextYouTubePoster(Uri poster) {
+  final next = _youTubeStills.indexOf(poster.pathSegments.last) + 1;
+  if (next == 0 || next == _youTubeStills.length) return null;
+  return poster.resolve(_youTubeStills[next]);
 }
 
 String? _youTubeId(Uri url) {
@@ -402,12 +415,6 @@ double? _aspectRatio(String? dim) {
   return width / height;
 }
 
-Map<String, Uri> _emojis(List<List<String>> tags) => {
-  for (final tag in tags)
-    if (tag.length > 2 && tag[0] == 'emoji')
-      if (Uri.tryParse(tag[2]) case final url? when url.hasScheme) tag[1]: url,
-};
-
 List<TextPart> _parts(String text, Map<String, Uri> emojis) {
   final parts = <TextPart>[];
   var start = 0;
@@ -415,11 +422,11 @@ List<TextPart> _parts(String text, Map<String, Uri> emojis) {
     final raw = _trimTrailing(match[0]!);
     final url = Uri.tryParse(raw);
     if (url == null || url.host.isEmpty) continue;
-    parts.addAll(_withEmojis(text.substring(start, match.start), emojis));
+    parts.addAll(emojiParts(text.substring(start, match.start), emojis));
     parts.add(WebLink(url, _linkLabel(raw)));
     start = match.start + raw.length;
   }
-  parts.addAll(_withEmojis(text.substring(start), emojis));
+  parts.addAll(emojiParts(text.substring(start), emojis));
   return parts;
 }
 
@@ -434,10 +441,11 @@ String _linkLabel(String url) {
   return '${String.fromCharCodes(characters.take(_linkLabelLength))}...';
 }
 
-List<TextPart> _withEmojis(String text, Map<String, Uri> emojis) {
+/// [text] cut around the shortcodes [emojis] has an image for.
+List<TextPart> emojiParts(String text, Map<String, Uri> emojis) {
   final parts = <TextPart>[];
   var start = 0;
-  for (final match in _shortcode.allMatches(text)) {
+  for (final match in emojiShortcode.allMatches(text)) {
     final url = emojis[match[1]];
     if (url == null) continue;
     if (match.start > start) {

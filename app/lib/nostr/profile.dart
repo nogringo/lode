@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:dostr_nip19/dostr_nip19.dart';
 
+import 'emoji.dart';
+
 /// What an author's kind 0 says about them.
 class Profile {
   const Profile({
@@ -12,6 +14,7 @@ class Profile {
     this.about,
     this.nip05,
     this.website,
+    this.emojis = const {},
   });
 
   final String? name;
@@ -20,6 +23,19 @@ class Profile {
   final String? about;
   final String? nip05;
   final String? website;
+
+  /// The custom emoji [name] and [about] draw (NIP-30).
+  final Map<String, Uri> emojis;
+
+  /// [name] in plain text, without its custom emoji, unless they are all of
+  /// it.
+  String? get plainName => switch (name) {
+    final name? => switch (withoutEmojis(name, emojis)) {
+      '' => name,
+      final plain => plain,
+    },
+    null => null,
+  };
 
   static Profile? tryFromJson(Object? json) =>
       switch (Nip01Event.tryFromJson(json)) {
@@ -42,6 +58,7 @@ class Profile {
         about: text('about'),
         nip05: text('nip05'),
         website: text('website'),
+        emojis: customEmojis(event.tags),
       );
     } on FormatException {
       return null;
@@ -49,9 +66,9 @@ class Profile {
   }
 }
 
-/// The name [profile] gives [pubkey], or the start of its npub.
+/// The name [profile] gives [pubkey] in plain text, or the start of its npub.
 String displayName(String pubkey, Profile? profile) =>
-    profile?.name ?? '${Npub(pubkey).encode().substring(0, 12)}...';
+    profile?.plainName ?? '${Npub(pubkey).encode().substring(0, 12)}...';
 
 /// The profiles [metadataOf] finds for [pubkeys], asked all at once.
 Future<Map<String, Profile>> profilesOf(

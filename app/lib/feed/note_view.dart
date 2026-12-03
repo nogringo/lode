@@ -375,7 +375,6 @@ class _NoteTextState extends State<_NoteText> {
   @override
   Widget build(BuildContext context) {
     final _NoteText(:content, :fontSize, :maxLines) = widget;
-    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final style = TextStyle(
       fontSize: fontSize,
       height: _lineHeight,
@@ -394,18 +393,7 @@ class _NoteTextState extends State<_NoteText> {
           for (final part in content.parts)
             switch (part) {
               PlainText(:final text) => TextSpan(text: text),
-              CustomEmoji(:final shortcode, :final url) => WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Image(
-                  image: ResizeImage(
-                    DiskImage(url),
-                    height: (fontSize * 1.2 * devicePixelRatio).ceil(),
-                  ),
-                  height: fontSize * 1.2,
-                  semanticLabel: shortcode,
-                  errorBuilder: (_, _, _) => Text(':$shortcode:', style: style),
-                ),
-              ),
+              final CustomEmoji emoji => _emojiSpan(context, emoji, style),
               WebLink(:final url, :final label) => TextSpan(
                 text: label,
                 style: TextStyle(color: Theme.of(context).colorScheme.primary),
@@ -428,6 +416,68 @@ class _NoteTextState extends State<_NoteText> {
         ),
       ),
       child: Padding(padding: const EdgeInsets.only(left: 12), child: text),
+    );
+  }
+}
+
+/// [emoji] drawn at the size of the text [style] sets.
+InlineSpan _emojiSpan(
+  BuildContext context,
+  CustomEmoji emoji,
+  TextStyle style,
+) {
+  final height = (style.fontSize ?? 14) * 1.2;
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.middle,
+    child: Image(
+      image: ResizeImage(
+        DiskImage(emoji.url),
+        height: (height * MediaQuery.devicePixelRatioOf(context)).ceil(),
+      ),
+      height: height,
+      semanticLabel: emoji.shortcode,
+      errorBuilder: (_, _, _) => Text(':${emoji.shortcode}:', style: style),
+    ),
+  );
+}
+
+/// The name [profile] gives [pubkey], with its custom emoji drawn.
+class AuthorName extends StatelessWidget {
+  const AuthorName({
+    super.key,
+    required this.pubkey,
+    required this.profile,
+    this.style,
+    this.maxLines = 1,
+  });
+
+  final String pubkey;
+  final Profile? profile;
+  final TextStyle? style;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final emojis = profile?.emojis ?? const {};
+    final name = profile?.name;
+    final parts = name == null || emojis.isEmpty
+        ? [PlainText(displayName(pubkey, profile))]
+        : emojiParts(name, emojis);
+    final style = DefaultTextStyle.of(context).style.merge(this.style);
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final part in parts)
+            switch (part) {
+              PlainText(:final text) ||
+              WebLink(label: final text) => TextSpan(text: text),
+              final CustomEmoji emoji => _emojiSpan(context, emoji, style),
+            },
+        ],
+      ),
+      style: this.style,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }
@@ -458,17 +508,15 @@ class AuthorRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final pubkey = item.event.pubkey;
     final profile = item.profile;
-    final name = displayName(pubkey, profile);
     final onTap = this.onTap;
     final who = Row(
       children: [
         AuthorAvatar(pubkey: pubkey, profile: profile),
         const SizedBox(width: 10),
         Flexible(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: AuthorName(
+            pubkey: pubkey,
+            profile: profile,
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w600,
@@ -678,61 +726,167 @@ class _MediaView extends StatelessWidget {
   }
 }
 
-/// YouTube plays in its own app; the feed shows the thumbnail.
-class _YouTubeVideo extends StatelessWidget {
+/// YouTube plays in its own app; the feed shows its still.
+class _YouTubeVideo extends StatefulWidget {
   const _YouTubeVideo({required this.media, required this.onDoubleTap});
 
   final Media media;
   final VoidCallback onDoubleTap;
 
   @override
+  State<_YouTubeVideo> createState() => _YouTubeVideoState();
+}
+
+class _YouTubeVideoState extends State<_YouTubeVideo> {
+  /// Null once YouTube has none of its stills.
+  late Uri? _poster = widget.media.poster;
+  ImageStream? _stream;
+  ImageInfo? _still;
+  late final _listener = ImageStreamListener(_onStill, onError: _onMissing);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_YouTubeVideo old) {
+    super.didUpdateWidget(old);
+    if (widget.media.poster == old.media.poster) return;
+    _poster = widget.media.poster;
+    _still?.dispose();
+    _still = null;
+    _resolve();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _still?.dispose();
+    super.dispose();
+  }
+
+  void _resolve() {
+    final poster = _poster;
+    if (poster == null) return;
+    final stream = feedImage(
+      context,
+      poster,
+    ).resolve(createLocalImageConfiguration(context));
+    if (stream.key == _stream?.key) return;
+    _stream?.removeListener(_listener);
+    _stream = stream..addListener(_listener);
+  }
+
+  void _onStill(ImageInfo still, bool _) {
+    setState(() {
+      _still?.dispose();
+      _still = still;
+    });
+  }
+
+  void _onMissing(Object _, StackTrace? _) {
+    if (!mounted) return;
+    setState(
+      () => _poster = switch (_poster) {
+        final poster? => nextYouTubePoster(poster),
+        null => null,
+      },
+    );
+    _resolve();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final poster = media.poster!;
+    final l10n = AppLocalizations.of(context);
+    final still = _still;
+    const play = Icon(
+      Icons.play_arrow_rounded,
+      color: Colors.white,
+      size: 72,
+      shadows: [Shadow(blurRadius: 16)],
+    );
     return Semantics(
       button: true,
-      label: AppLocalizations.of(context).watchOnYouTube,
+      label: l10n.watchOnYouTube,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => openExternally(
-          context,
-          media.url,
-          AppLocalizations.of(context).openFailed,
-        ),
-        onDoubleTap: onDoubleTap,
-        child: Stack(
+        onTap: () => openExternally(context, widget.media.url, l10n.openFailed),
+        onDoubleTap: widget.onDoubleTap,
+        child: switch ((still, _poster)) {
+          (final still?, _) => _StillWithBadge(still: still, play: play),
+          (null, null) => const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [play, _YouTubeBadge()],
+            ),
+          ),
+          (null, _?) => const Center(child: play),
+        },
+      ),
+    );
+  }
+}
+
+/// [still] as large as it fits, with [play] in its middle and the badge in
+/// its top corner, clear of the status bar.
+class _StillWithBadge extends StatelessWidget {
+  const _StillWithBadge({required this.still, required this.play});
+
+  final ImageInfo still;
+  final Widget play;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final area = Offset.zero & constraints.biggest;
+        final size = Size(
+          still.image.width.toDouble(),
+          still.image.height.toDouble(),
+        );
+        final drawn = Alignment.center.inscribe(
+          applyBoxFit(BoxFit.contain, size, area.size).destination,
+          area,
+        );
+        return Stack(
           fit: StackFit.expand,
           children: [
-            Image(
-              image: feedImage(context, poster),
+            RawImage(
+              image: still.image,
+              scale: still.scale,
               fit: BoxFit.contain,
-              // Some videos, older ones mostly, have no maxresdefault.
-              errorBuilder: (context, _, _) => Image(
-                image: feedImage(context, poster.resolve('hqdefault.jpg')),
-                fit: BoxFit.contain,
-              ),
             ),
-            const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 72,
-                    shadows: [Shadow(blurRadius: 16)],
-                  ),
-                  Text(
-                    'YouTube',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      shadows: [Shadow(blurRadius: 8)],
-                    ),
-                  ),
-                ],
-              ),
+            Center(child: play),
+            Positioned(
+              top: max(drawn.top, top) + 12,
+              right: area.right - drawn.right + 12,
+              child: const _YouTubeBadge(),
             ),
           ],
+        );
+      },
+    );
+  }
+}
+
+class _YouTubeBadge extends StatelessWidget {
+  const _YouTubeBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          'YouTube',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
       ),
     );

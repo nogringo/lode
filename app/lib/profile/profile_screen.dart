@@ -114,7 +114,6 @@ class _Header extends StatelessWidget {
     final banner = _url(profile?.banner);
     final picture = _url(profile?.picture);
     final website = _url(profile?.website, assumeHttps: true);
-    final about = profile?.about;
     return ColoredBox(
       color: Colors.black,
       child: Column(
@@ -178,10 +177,10 @@ class _Header extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
+                AuthorName(
+                  pubkey: pubkey,
+                  profile: profile,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 26,
@@ -226,15 +225,24 @@ class _Header extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: about == null
-                  ? const SizedBox.shrink()
-                  : FittedText(
-                      content: NoteContent.of(
-                        Nip01Event(pubkey: pubkey, kind: 1, content: about),
-                      ),
-                      fontSize: 15,
-                      alignment: AlignmentDirectional.topStart,
+              child: switch (profile) {
+                Profile(:final about?, :final emojis) => FittedText(
+                  content: NoteContent.of(
+                    Nip01Event(
+                      pubkey: pubkey,
+                      kind: 1,
+                      content: about,
+                      tags: [
+                        for (final MapEntry(:key, :value) in emojis.entries)
+                          ['emoji', key, '$value'],
+                      ],
                     ),
+                  ),
+                  fontSize: 15,
+                  alignment: AlignmentDirectional.topStart,
+                ),
+                _ => const SizedBox.shrink(),
+              },
             ),
           ),
           SafeArea(

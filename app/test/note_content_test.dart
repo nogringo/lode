@@ -94,6 +94,22 @@ void main() {
     }
   });
 
+  test('a Short shows its upright still, then the others YouTube has', () {
+    final poster = content('https://youtube.com/shorts/JJdBnDCNzdU')
+        .media
+        .single
+        .poster!;
+    expect(poster.toString(), 'https://i.ytimg.com/vi/JJdBnDCNzdU/oar2.jpg');
+    final wide = nextYouTubePoster(poster)!;
+    expect(wide.pathSegments.last, 'maxresdefault.jpg');
+    final small = nextYouTubePoster(wide)!;
+    expect(
+      small.toString(),
+      'https://i.ytimg.com/vi/JJdBnDCNzdU/hqdefault.jpg',
+    );
+    expect(nextYouTubePoster(small), isNull);
+  });
+
   test('a picture note takes its images from imeta alone', () {
     final note = content(
       'Morning walk',
@@ -148,6 +164,18 @@ void main() {
       },
     );
     expect(note.plainText, 'gm @Bob and @Carol');
+    expect(
+      NoteContent.of(
+        Nip01Event(pubkey: 'a' * 64, kind: 1, content: 'gm nostr:$npub'),
+        mentioned: {
+          bob: Profile(
+            name: 'Bob :linux:',
+            emojis: {'linux': Uri.parse('https://emoji.example/linux.png')},
+          ),
+        },
+      ).plainText,
+      'gm @Bob',
+    );
     expect(
       mentionedPubkeys(
         Nip01Event(
