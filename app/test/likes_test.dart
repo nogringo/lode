@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dostr_bip340/dostr_bip340.dart';
 import 'package:dostr_nip01/dostr_nip01.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lode/feed/likes.dart';
+import 'package:lode/storage.dart';
 
 void main() {
   final note = Nip01Event(pubkey: 'a' * 64, kind: 1, content: 'gm');
@@ -71,5 +73,52 @@ void main() {
     await first;
     expect(sent, hasLength(1));
     expect(likes.isLiked(note.id), isTrue);
+  });
+
+  group('kept across launches', () {
+    late Directory directory;
+    late JsonFile file;
+    final signer = Bip340Signer(Bip340.generateKeyPair().privateKey);
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('lode');
+      file = JsonFile(File('${directory.path}/likes.json'));
+    });
+    tearDown(() => directory.delete(recursive: true));
+
+    Future<Likes> launch([Bip340Signer? key]) async {
+      final likes = Likes(
+        signer: key ?? signer,
+        send: (event, {recipient}) async => true,
+        file: file,
+      );
+      await likes.load();
+      return likes;
+    }
+
+    test('a like shows again, and can still be taken back', () async {
+      await (await launch()).like(note);
+      final later = await launch();
+      expect(later.isLiked(note.id), isTrue);
+      expect(later.count, 1);
+      expect(await later.unlike(note), isTrue);
+      expect((await launch()).isLiked(note.id), isFalse);
+    });
+
+    test('a like that no relay took is not kept', () async {
+      final likes = Likes(
+        signer: signer,
+        send: (event, {recipient}) async => false,
+        file: file,
+      );
+      await likes.like(note);
+      expect((await launch()).isLiked(note.id), isFalse);
+    });
+
+    test('another key does not take over the likes', () async {
+      await (await launch()).like(note);
+      final other = Bip340Signer(Bip340.generateKeyPair().privateKey);
+      expect((await launch(other)).isLiked(note.id), isFalse);
+    });
   });
 }

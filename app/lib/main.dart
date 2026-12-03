@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'api/lode_api.dart';
 import 'config.dart';
@@ -12,6 +14,7 @@ import 'hot_restart.dart';
 import 'identity.dart';
 import 'l10n/app_localizations.dart';
 import 'nostr/nostr_client.dart';
+import 'storage.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,10 +27,17 @@ Future<void> main() async {
       locale.toLanguageTag(),
   ];
   final nostr = NostrClient();
+  final support = (await getApplicationSupportDirectory()).path;
+  final likes = Likes(
+    signer: signer,
+    send: nostr.send,
+    file: JsonFile(File('$support/likes.json')),
+  );
+  await likes.load();
   runApp(
     LodeApp(
       controller: FeedController(api: api, languages: languages),
-      likes: Likes(signer: signer, send: nostr.send),
+      likes: likes,
     ),
   );
 }
