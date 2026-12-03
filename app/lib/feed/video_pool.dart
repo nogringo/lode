@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -154,7 +155,18 @@ class VideoPool<P extends PoolPlayer> extends ChangeNotifier {
 class MediaKitPlayer implements PoolPlayer {
   MediaKitPlayer() {
     controller = VideoController(player);
+    // The simulator renders in software, where mpv 0.36 aborts on rotation
+    // metadata: https://github.com/media-kit/media-kit/issues/627
+    if (_iosSimulator) {
+      (player.platform! as NativePlayer)
+          .setProperty('video-rotate', 'no')
+          .ignore();
+    }
   }
+
+  static final _iosSimulator =
+      Platform.isIOS &&
+      Platform.environment.containsKey('SIMULATOR_DEVICE_NAME');
 
   // Short clips need little read-ahead; mpv's default is 32 MB per player.
   final player = Player(

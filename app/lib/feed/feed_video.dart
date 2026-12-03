@@ -37,7 +37,11 @@ class FeedVideo extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               if (media.poster case final poster?)
-                Image(image: feedImage(context, poster), fit: BoxFit.contain),
+                Image(
+                  image: feedImage(context, poster),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
               if (player != null)
                 Video(
                   controller: player.controller,

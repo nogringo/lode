@@ -578,12 +578,14 @@ class AuthorAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final picture = Uri.tryParse(profile?.picture ?? '');
+    final image = picture != null && picture.hasScheme
+        ? avatarImage(context, picture, radius)
+        : null;
     return CircleAvatar(
       radius: radius,
       backgroundColor: Color(StringColor.fromHex(pubkey).argb),
-      foregroundImage: picture != null && picture.hasScheme
-          ? avatarImage(context, picture, radius)
-          : null,
+      foregroundImage: image,
+      onForegroundImageError: image == null ? null : (_, _) {},
       child: Text(displayName(pubkey, profile).characters.first.toUpperCase()),
     );
   }
