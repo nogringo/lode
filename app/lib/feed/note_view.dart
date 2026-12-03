@@ -68,7 +68,7 @@ class NoteView extends StatelessWidget {
                           _Author(item: item, likes: likes),
                           if (item.content.parts.isNotEmpty) ...[
                             const SizedBox(height: 8),
-                            _NoteText(
+                            _TruncatedText(
                               content: item.content,
                               fontSize: 16,
                               maxLines: 4,
@@ -101,13 +101,13 @@ class NoteView extends StatelessWidget {
   }
 }
 
+const _lineHeight = 1.3;
+
 /// Short notes get large type; long ones fill the screen and open in full.
 class _FittedText extends StatelessWidget {
   const _FittedText({required this.content});
 
   final NoteContent content;
-
-  static const _lineHeight = 1.3;
 
   double get _fontSize => switch (content.plainText.length) {
     <= 80 => 30,
@@ -118,38 +118,102 @@ class _FittedText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fontSize = _fontSize;
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(fontSize) * _lineHeight;
+    int linesIn(double height) => max(1, (height / lineHeight).floor());
     return LayoutBuilder(
       builder: (context, constraints) {
-        final fontSize = _fontSize;
-        final readMoreHeight = fontSize * 2.5;
-        final lines = max(
-          1,
-          ((constraints.maxHeight - readMoreHeight) / (fontSize * _lineHeight))
-              .floor(),
-        );
-        final painter = TextPainter(
-          text: TextSpan(
-            text: [?content.title, content.plainText].join('\n'),
-            style: TextStyle(fontSize: fontSize, height: _lineHeight),
-          ),
-          maxLines: lines,
-          textDirection: Directionality.of(context),
-        )..layout(maxWidth: constraints.maxWidth);
-        final overflows = painter.didExceedMaxLines;
-        painter.dispose();
+        final lines = linesIn(constraints.maxHeight);
+        if (!_overflows(context, content, fontSize, lines, constraints)) {
+          return Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _NoteText(
+              content: content,
+              fontSize: fontSize,
+              maxLines: lines,
+            ),
+          );
+        }
+        // Lines are counted in the space the button leaves, at any text size.
         return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _NoteText(content: content, fontSize: fontSize, maxLines: lines),
-            if (overflows)
-              TextButton(
-                onPressed: () => _showFullText(context, content),
-                child: Text(AppLocalizations.of(context).readMore),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => _NoteText(
+                  content: content,
+                  fontSize: fontSize,
+                  maxLines: linesIn(constraints.maxHeight),
+                ),
               ),
+            ),
+            _ReadMore(content: content),
           ],
         );
       },
+    );
+  }
+}
+
+class _TruncatedText extends StatelessWidget {
+  const _TruncatedText({
+    required this.content,
+    required this.fontSize,
+    required this.maxLines,
+  });
+
+  final NoteContent content;
+  final double fontSize;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _NoteText(content: content, fontSize: fontSize, maxLines: maxLines),
+          if (_overflows(context, content, fontSize, maxLines, constraints))
+            _ReadMore(content: content),
+        ],
+      ),
+    );
+  }
+}
+
+bool _overflows(
+  BuildContext context,
+  NoteContent content,
+  double fontSize,
+  int maxLines,
+  BoxConstraints constraints,
+) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: [?content.title, content.plainText].join('\n'),
+      style: TextStyle(fontSize: fontSize, height: _lineHeight),
+    ),
+    maxLines: maxLines,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: constraints.maxWidth);
+  final overflows = painter.didExceedMaxLines;
+  painter.dispose();
+  return overflows;
+}
+
+class _ReadMore extends StatelessWidget {
+  const _ReadMore({required this.content});
+
+  final NoteContent content;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: () => _showFullText(context, content),
+      child: Text(AppLocalizations.of(context).readMore),
     );
   }
 }
@@ -211,7 +275,7 @@ class _NoteTextState extends State<_NoteText> {
     final _NoteText(:content, :fontSize, :maxLines) = widget;
     final style = TextStyle(
       fontSize: fontSize,
-      height: _FittedText._lineHeight,
+      height: _lineHeight,
       color: Colors.white,
       fontStyle: content.isHighlight ? FontStyle.italic : null,
     );
@@ -287,23 +351,28 @@ class _Author extends StatelessWidget {
           child: Text(name.characters.first.toUpperCase()),
         ),
         const SizedBox(width: 10),
-        Flexible(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-            ),
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _age(context, item.event.createdAt),
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 8),
-        Text(
-          _age(context, item.event.createdAt),
-          style: const TextStyle(color: Colors.white70),
-        ),
-        const Spacer(),
         ListenableBuilder(
           listenable: likes,
           builder: (context, _) {
