@@ -8,12 +8,14 @@ import 'config.dart';
 import 'feed/feed_controller.dart';
 import 'feed/feed_screen.dart';
 import 'feed/likes.dart';
+import 'hot_restart.dart';
 import 'identity.dart';
 import 'l10n/app_localizations.dart';
 import 'nostr/nostr_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  quitPlayersLeftByHotRestart();
   MediaKit.ensureInitialized();
   final signer = await loadOrCreateIdentity();
   final api = LodeApi(server: Uri.parse(lodeServer), signer: signer);
