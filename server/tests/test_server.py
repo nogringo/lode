@@ -59,7 +59,7 @@ def running_server(key: PrivateKey):
         for i, a in enumerate(ds.item_author)
     }
     store = MemoryStore(events)
-    app = create_app(lambda: Feed(ds, FollowsFirst(), WINDOW, now), store, None, refresh_seconds=3600)
+    app = create_app(lambda: Feed(ds, FollowsFirst(), FollowsFirst(), WINDOW, now), store, None, refresh_seconds=3600)
     return app, store, ds
 
 

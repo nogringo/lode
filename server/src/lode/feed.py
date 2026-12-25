@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import dataset
-from .candidates import Candidates, union
+from .candidates import WITHOUT_TEXT_SHARE, Candidates, keep_share, union
 from .dataset import Dataset
 from .evaluate import DAY, Settings, eligible_items, train
 from .learned import Features
@@ -26,10 +26,11 @@ class Ranked:
 
 
 class Feed:
-    """One snapshot of the database, ready to rank for anyone: profiles, candidate indexes and the trees."""
+    """One snapshot of the database, ready to rank for anyone: profiles, candidate indexes and the trees, those
+    for people it knows and those for newcomers."""
 
-    def __init__(self, ds: Dataset, model, window: int, built_at: int):
-        self.ds, self.model, self.built_at = ds, model, built_at
+    def __init__(self, ds: Dataset, model, newcomer_model, window: int, built_at: int):
+        self.ds, self.model, self.newcomer_model, self.built_at = ds, model, newcomer_model, built_at
         signals = Signals(ds, built_at + 1)
         self.features = Features(signals)
         self.candidates = Candidates(signals, window, float32_after=built_at - window)
@@ -49,7 +50,8 @@ class Feed:
     ) -> list[Ranked]:
         """The `limit` best items for the viewer at time t, leaving out `skip` (event ids) and `muted` (pubkeys).
         `languages` are the device's, as ISO 639 codes. `sensitive` lets content marked sensitive through even
-        for a viewer who never engaged with any."""
+        for a viewer who never engaged with any. Newcomers get a share of items in their languages: in the less
+        common ones, pictures that need no language would otherwise fill their first pages."""
         user = self.people.get(viewer)
         blocked = np.array([self.people[m] for m in muted if m in self.people], dtype=np.int64)
         device = np.array([self.language_codes[l] for l in languages if l in self.language_codes], dtype=np.int64)
@@ -60,19 +62,31 @@ class Feed:
         items = union(sources)
         if not len(items):
             return []
-        scores = self.model.decision_function(self.features.for_user(user, device)(items, np.full(len(items), t)))
-        ranked, per_author = [], Counter()
+        newcomer = self._is_newcomer(user)
+        model = self.newcomer_model if newcomer else self.model
+        scores = model.decision_function(self.features.for_user(user, device)(items, np.full(len(items), t)))
+        kept, per_author = [], Counter()
         for i in np.argsort(-scores):
-            item, author = items[i], self.ds.item_author[items[i]]
-            event_id = self.ds.item_ids[item].tobytes()
-            if event_id in skip or per_author[author] >= PER_AUTHOR_PER_PAGE:
+            author = self.ds.item_author[items[i]]
+            if per_author[author] >= PER_AUTHOR_PER_PAGE or self.ds.item_ids[items[i]].tobytes() in skip:
                 continue
             per_author[author] += 1
-            found_by = tuple(name for name, found in sources.items() if item in found)
-            ranked.append(Ranked(event_id, float(scores[i]), found_by))
-            if len(ranked) == limit:
-                break
+            kept.append(i)
+        kept = np.array(kept, dtype=np.int64)
+        if newcomer and read is not None:
+            readable = np.isin(self.ds.item_lang[items[kept]], read)
+            kept = keep_share(kept, readable, 1 - WITHOUT_TEXT_SHARE, limit)
+        ranked = []
+        for i in kept[:limit]:
+            found_by = tuple(name for name, found in sources.items() if items[i] in found)
+            ranked.append(Ranked(self.ds.item_ids[items[i]].tobytes(), float(scores[i]), found_by))
         return ranked
+
+    def _is_newcomer(self, user: int | None) -> bool:
+        """Whether nothing tells the viewer's tastes: no engagement and no follow."""
+        if user is None:
+            return True
+        return self.features.signals.train_engagements[user] == 0 and len(self.ds.followed_by(user)) == 0
 
 
 def build(dsn: str, content_kinds: list[int], settings: Settings) -> Feed:
@@ -80,9 +94,11 @@ def build(dsn: str, content_kinds: list[int], settings: Settings) -> Feed:
     started = time.monotonic()
     ds = dataset.load(dsn, content_kinds, int((settings.fit_days + settings.window_days) * DAY), keys=True)
     now = int(time.time())
-    models = train(ds, now, settings, eligible_items(ds))
+    eligible = eligible_items(ds)
+    models = train(ds, now, settings, eligible)
     if not models:
         raise RuntimeError(f"no engagement to learn from in the last {settings.fit_days:g} days")
-    feed = Feed(ds, models["trees"], int(settings.window_days * DAY), now)
+    newcomer_models = train(ds, now, settings, eligible, newcomers=True)
+    feed = Feed(ds, models["trees"], newcomer_models["trees"], int(settings.window_days * DAY), now)
     log.info("feed built in %.0f s: %d items, %d people", time.monotonic() - started, ds.n_items, ds.n_people)
     return feed

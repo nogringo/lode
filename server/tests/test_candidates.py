@@ -2,7 +2,7 @@ import numpy as np
 from scipy import sparse
 
 from lode import candidates
-from lode.candidates import Candidates, _Index, union
+from lode.candidates import Candidates, _Index, keep_share, union
 from lode.dataset import Dataset
 from lode.rankers import Signals
 
@@ -153,3 +153,16 @@ def test_items_without_text_are_pictures_and_videos():
     ds.item_media[5] = True
     found = preselect.for_user(None, 10 * DAY, np.random.default_rng(0), languages=np.array([2]))
     assert sorted(found["fresh"].tolist()) == [0, 5]
+
+
+def test_a_share_of_preferred_items_moves_ahead_in_order():
+    order = np.array([10, 11, 12, 13, 14, 15])
+    preferred = np.array([False, False, False, True, False, True])
+    assert keep_share(order, preferred, 0.5, 4).tolist() == [10, 13, 11, 15]
+    assert keep_share(order, preferred, 0, 6).tolist() == order.tolist()
+
+
+def test_a_share_never_holds_back_better_items_nor_waits_for_missing_ones():
+    order = np.array([10, 11, 12, 13])
+    assert keep_share(order, np.array([True, True, True, False]), 0.5, 4).tolist() == order.tolist()
+    assert keep_share(order, np.array([False, True, False, False]), 1, 4).tolist() == [11, 10, 12, 13]
