@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import dataset
+from . import dataset, embed, texts
 from .candidates import WITHOUT_TEXT_SHARE, Candidates, keep_share, union
 from .dataset import Dataset
 from .evaluate import DAY, Settings, eligible_items, train
@@ -89,10 +89,15 @@ class Feed:
         return self.features.signals.train_engagements[user] == 0 and len(self.ds.followed_by(user)) == 0
 
 
-def build(dsn: str, content_kinds: list[int], settings: Settings) -> Feed:
-    """Loads the database, trains the trees on the last `fit_days` and indexes the candidates."""
+def build(dsn: str, content_kinds: list[int], settings: Settings, embeddings: bool = True) -> Feed:
+    """Reads and embeds the content collected since the last build, loads the database, trains the trees on the
+    last `fit_days` and indexes the candidates. Without `embeddings`, nothing compares what texts say."""
     started = time.monotonic()
-    ds = dataset.load(dsn, content_kinds, int((settings.fit_days + settings.window_days) * DAY), keys=True)
+    recent = int((settings.fit_days + settings.window_days) * DAY)
+    texts.run(dsn, content_kinds)
+    if embeddings:
+        embed.catch_up(dsn, content_kinds, recent)
+    ds = dataset.load(dsn, content_kinds, recent, keys=True, embeddings=embeddings)
     now = int(time.time())
     eligible = eligible_items(ds)
     models = train(ds, now, settings, eligible)

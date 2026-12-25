@@ -142,8 +142,11 @@ class Dataset:
         return self.follows.indices[self.follows.indptr[user] : self.follows.indptr[user + 1]]
 
 
-def load(dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = False) -> Dataset:
-    """With `keys`, also returns each item's event id and each person's pubkey, as rows of 32 bytes."""
+def load(
+    dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = False, embeddings: bool = True
+) -> Dataset:
+    """With `keys`, also returns each item's event id and each person's pubkey, as rows of 32 bytes. Without
+    `embeddings`, leaves the vectors aside."""
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         params = {"content_kinds": content_kinds, "positive": POSITIVE}
@@ -157,7 +160,7 @@ def load(dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = F
             items = _frame(cur, ITEMS_WITH_TEXTS, columns, {"lang": "category", "domain": "category"})
         engagements = _frame(cur, ENGAGEMENTS, ["user", "item", "ts"])
         follows = _frame(cur, FOLLOWS, ["follower", "followed"])
-        vector_index, vectors = _vectors(cur, len(items), recent_seconds)
+        vector_index, vectors = _vectors(cur, len(items), recent_seconds) if embeddings else (None, None)
         item_ids, people = (_keys(cur, ITEM_IDS), _keys(cur, PEOPLE)) if keys else (None, None)
     ds = assemble(n_people, items, engagements, follows, vector_index, vectors)
     ds.item_ids, ds.people = item_ids, people
