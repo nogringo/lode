@@ -11,13 +11,15 @@ docker compose up -d          # Postgres 18 with pgvector, on localhost:5432
 uv run lode ingest --days 30  # the last 30 days, then what is new every 10 minutes; Ctrl+C to stop
 uv run lode lists             # latest profile and lists of everyone who engaged, however old
 uv run lode stats             # what the collected data looks like
-uv run lode embed             # text embeddings of content, engaged items first
+uv run lode embed             # text embeddings of content, engaged items first, if installed
 uv run lode texts             # the language, look-alike letters and first link of each piece of content
 uv run lode evaluate          # offline scores of every ranker
 uv run lode recall            # what the feed server's preselection would have found
 uv run lode serve             # the feed over HTTP, on localhost:8000
 uv run pytest
 ```
+
+Embeddings are optional, and off unless asked for. `uv sync --extra embeddings` installs what `lode embed` needs, PyTorch included, and `--embeddings` makes `lode serve`, `lode evaluate` and `lode recall` use them.
 
 `DATABASE_URL` overrides the default connection string. Relays and kinds live in [src/lode/config.py](src/lode/config.py); `--relay URL` (repeatable) replaces the relay list for one run.
 
@@ -61,11 +63,11 @@ Two learned rankers combine every signal instead of fusing them with fixed weigh
 - `POST /views` with `{"views": [{"id": "<event id>", "at": <unix seconds>, "ms": <time on screen>}]}` records what the viewer saw and for how long, up to 500 views per request. A view with `"dismissed": true` is one the viewer ended by saying they are not interested in the item; it stays private to the server. A view also says whether the viewer shared the item (`"shared": true`) or opened its author's profile from it (`"opened_profile": true`), and for a video how long it played, replays included (`"played_ms"`), out of its length (`"video_ms"`). The server keeps one view per item and start second, so a view sent twice counts once.
 - `GET /health` says whether a snapshot is loaded.
 
-Every 15 minutes (`--refresh-minutes`), the server rebuilds its snapshot in the background: it reads the language of what was collected since the last one and embeds it, as `lode texts` and `lode embed` do, loads the database, retrains the trees on the last week exactly as `lode evaluate` does, and indexes the candidates. A request then preselects a few thousand items published in the last 3 days, from seven sources: recent items of followed authors, of the authors the viewer engaged with most, items that people with similar tastes engaged with, items whose text resembles what the viewer liked, trending items, the newest items, and a random sample. The trees rank them.
+Every 15 minutes (`--refresh-minutes`), the server rebuilds its snapshot in the background: it reads the language of what was collected since the last one, as `lode texts` does, loads the database, retrains the trees on the last week exactly as `lode evaluate` does, and indexes the candidates. A request then preselects a few thousand items published in the last 3 days, from seven sources: recent items of followed authors, of the authors the viewer engaged with most, items that people with similar tastes engaged with, items whose text resembles what the viewer liked (with embeddings only), trending items, the newest items, and a random sample. The trees rank them.
 
 Newcomers, whom nothing is known of but their device's languages, have trees of their own. They learn from the same engagements, with each person described as if they had just arrived: trees that never met an empty profile rank one almost at random. Two thirds of every page then go to items in the newcomer's languages, as long as there are some, or pictures that need no language would fill the first pages in the less common ones. On 2026-12-25, replaying a week for newcomers whose language is known, the item they engaged with came in the top 10 for 12% of cases, against 1.6% to 5.5%, depending on the random seed, with the trees of everyone else.
 
-`--no-embeddings` leaves embeddings out of the server, to save memory. On 2026-12-25, replaying a week four times with and without them showed no difference beyond chance, for known people, newcomers and items nobody had engaged with yet. They cost little to compute, though: without a GPU, two cores of a Mac embed about 290 items a second, for some 300 new ones every 15 minutes.
+With `--embeddings`, the server also embeds new content before each rebuild, and ranks by what texts say. It does without them by default: on 2026-12-25, replaying a week four times with and without them showed no difference beyond chance, for known people, newcomers and items nobody had engaged with yet. They cost little to compute, though: without a GPU, two cores of a Mac embed about 290 items a second, for some 300 new ones every 15 minutes.
 
 `lode recall` replays the test week through this preselection, to see which sources find the items people actually engaged with.
 

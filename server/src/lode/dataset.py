@@ -143,10 +143,10 @@ class Dataset:
 
 
 def load(
-    dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = False, embeddings: bool = True
+    dsn: str, content_kinds: list[int], recent_seconds: int, keys: bool = False, embeddings: bool = False
 ) -> Dataset:
-    """With `keys`, also returns each item's event id and each person's pubkey, as rows of 32 bytes. Without
-    `embeddings`, leaves the vectors aside."""
+    """With `keys`, also returns each item's event id and each person's pubkey, as rows of 32 bytes. With
+    `embeddings`, also returns the vectors, and rankers then leave aside the items that have none."""
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         params = {"content_kinds": content_kinds, "positive": POSITIVE}

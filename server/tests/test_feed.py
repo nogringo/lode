@@ -55,5 +55,5 @@ def test_a_build_reads_new_content_before_it_loads_the_database(monkeypatch):
     monkeypatch.setattr(feed, "train", lambda *_, **__: {"trees": Newest()})
     monkeypatch.setattr(feed, "Feed", lambda *_: "feed of the new content")
     assert feed.build("", [], Settings()) == "feed of the new content"
-    feed.build("", [], Settings(), embeddings=False)
-    assert steps == ["texts", "embed", ("load", True), "texts", ("load", False)]
+    feed.build("", [], Settings(), embeddings=True)
+    assert steps == ["texts", ("load", False), "texts", "embed", ("load", True)]

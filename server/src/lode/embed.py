@@ -1,3 +1,4 @@
+import importlib.util
 import logging
 import re
 import time
@@ -60,6 +61,10 @@ def embedding_text(content: str, tags: list) -> str:
     text = _URL.sub(lambda m: m.group(1), text)
     text = _NOSTR_REFERENCE.sub("", text)
     return _SPACES.sub(" ", text).strip()[:MAX_CHARS]
+
+
+def is_installed() -> bool:
+    return importlib.util.find_spec("sentence_transformers") is not None
 
 
 def run(dsn: str, content_kinds: list[int], batch_size: int, limit: int | None, engaged_only: bool) -> None:

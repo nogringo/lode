@@ -37,9 +37,13 @@ def main() -> None:
     serve_cmd.add_argument("--host", default="127.0.0.1")
     serve_cmd.add_argument("--port", type=int, default=8000)
     serve_cmd.add_argument("--refresh-minutes", type=float, default=15, help="how often to rebuild the snapshot")
-    serve_cmd.add_argument("--no-embeddings", action="store_true", help="rank without comparing texts, to save memory")
+    for command in (eval_cmd, recall_cmd, serve_cmd):
+        command.add_argument("--embeddings", action="store_true", help="also rank by what texts say, from their embeddings")
 
     args = parser.parse_args()
+    embeds = args.command == "embed" or args.command == "serve" and args.embeddings
+    if embeds and not embed.is_installed():
+        parser.error("embeddings are not installed: run `uv sync --extra embeddings`")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 
     if args.command == "ingest":
@@ -69,13 +73,13 @@ def main() -> None:
         _serve(args)
     elif args.command == "recall":
         settings = _settings(args)
-        ds = _load(settings)
+        ds = _load(settings, args.embeddings)
         cases = evaluate_retrieval(ds, settings)
         headers, rows = retrieval_summary(cases)
         stats.print_table("Engaged items each source preselects, and where the trees rank them among all candidates", headers, rows)
     else:
         settings = _settings(args)
-        ds = _load(settings)
+        ds = _load(settings, args.embeddings)
         result = evaluate(ds, settings)
         for name, pool in POOLS.items():
             headers, hits, mrr = summary(result, name, HIT_AT)
@@ -111,10 +115,10 @@ def _settings(args: argparse.Namespace) -> Settings:
     )
 
 
-def _load(settings: Settings) -> dataset.Dataset:
+def _load(settings: Settings, embeddings: bool) -> dataset.Dataset:
     fit_days = settings.fit_days if settings.fit_cases else 0
     recent = int((settings.test_days + fit_days + settings.window_days) * 86400)
-    ds = dataset.load(config.DATABASE_URL, config.CONTENT_KINDS, recent)
+    ds = dataset.load(config.DATABASE_URL, config.CONTENT_KINDS, recent, embeddings=embeddings)
     follow_lists = np.count_nonzero(np.diff(ds.follows.indptr))
     logging.info("%d items, %d engagements, %d follow lists", ds.n_items, len(ds.eng_ts), follow_lists)
     return ds
@@ -128,7 +132,7 @@ def _serve(args: argparse.Namespace) -> None:
 
     pool = ConnectionPool(config.DATABASE_URL, min_size=1, max_size=10, kwargs={"autocommit": True})
     app = server.create_app(
-        lambda: feed.build(config.DATABASE_URL, config.CONTENT_KINDS, Settings(), embeddings=not args.no_embeddings),
+        lambda: feed.build(config.DATABASE_URL, config.CONTENT_KINDS, Settings(), embeddings=args.embeddings),
         server.Store(pool),
         config.PUBLIC_URL,
         args.refresh_minutes * 60,
