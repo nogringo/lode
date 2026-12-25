@@ -4,6 +4,12 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://lode:lode@localhost:
 # The address clients sign in NIP-98 `u` tags, when the server runs behind a proxy.
 PUBLIC_URL = os.environ.get("LODE_PUBLIC_URL")
 
+# The people Lode reads: a list reviewed key by key, and its halo, those that at least two people on it follow.
+ALLOWLIST_URL = os.environ.get(
+    "LODE_ALLOWLIST_URL", "https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt"
+)
+HALO_URL = os.environ.get("LODE_HALO_URL", "https://agate.uid.ovh/data/halo.json")
+
 RELAYS = [
     "wss://relay.primal.net",
     "wss://relay.ditto.pub",
@@ -24,7 +30,7 @@ LIST_RELAYS = ["wss://purplepag.es", "wss://relay.primal.net"]
 EMBEDDING_DIMENSIONS = 384
 
 CONTENT_KINDS = [1, 20, 21, 22, 9802, 30023, 34235, 34236]
-INTERACTION_KINDS = [6, 7, 16, 1111, 1984, 9735]
+INTERACTION_KINDS = [6, 7, 16, 1111, 1984]
 LIST_KINDS = [0, 3, 10000, 10003, 10015]
 KINDS = CONTENT_KINDS + INTERACTION_KINDS + LIST_KINDS
 

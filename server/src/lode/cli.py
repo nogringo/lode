@@ -4,7 +4,7 @@ import logging
 
 import numpy as np
 
-from . import config, dataset, embed, ingest, lists, stats, texts
+from . import config, dataset, embed, ingest, lists, people, stats, texts
 from .evaluate import POOLS, Settings, evaluate, evaluate_retrieval, retrieval_summary, summary
 
 HIT_AT = 10
@@ -14,7 +14,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="lode")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    ingest_cmd = commands.add_parser("ingest", help="collect content and interactions from relays, live and back in time")
+    ingest_cmd = commands.add_parser("ingest", help="collect what the allowlist and its halo publish, now and back in time")
     ingest_cmd.add_argument("--days", type=float, default=1, help="how far back to backfill (default: 1)")
     ingest_cmd.add_argument(
         "--relay", action="append", dest="relays", metavar="URL", help="relay to read, repeatable (default: config.RELAYS)"
@@ -47,6 +47,7 @@ def main() -> None:
                 ingest.run(
                     config.DATABASE_URL,
                     args.relays or config.RELAYS,
+                    people.load(config.ALLOWLIST_URL, config.HALO_URL),
                     config.KINDS,
                     args.days,
                     config.CONTENT_KINDS,
