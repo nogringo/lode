@@ -170,6 +170,22 @@ class Candidates:
         return self._vector_items[lo + _top(similarity, CONTENT)]
 
 
+def keep_share(order: np.ndarray, preferred: np.ndarray, share: float, limit: int) -> np.ndarray:
+    """The first `limit` of `order`, best first, where any first n hold at least `share` of preferred items, as long
+    as there are some. `preferred` flags the items of `order`."""
+    ahead, others = np.flatnonzero(preferred), np.flatnonzero(~preferred)
+    chosen, a, b = [], 0, 0
+    while len(chosen) < limit and len(chosen) < len(order):
+        owed = a < int(share * (len(chosen) + 1))
+        if b == len(others) or (a < len(ahead) and (owed or ahead[a] < others[b])):
+            chosen.append(ahead[a])
+            a += 1
+        else:
+            chosen.append(others[b])
+            b += 1
+    return order[chosen]
+
+
 def union(sources: dict[str, np.ndarray]) -> np.ndarray:
     return np.unique(np.concatenate([_EMPTY, *sources.values()]))
 

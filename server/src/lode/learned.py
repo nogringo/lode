@@ -90,12 +90,15 @@ class Features:
         return features
 
 
-def training_set(features: Features, cases: pd.DataFrame, samplers: dict, negatives: int) -> tuple[np.ndarray, np.ndarray]:
-    """Each case gives its engaged item, labeled 1, and `negatives` items split across the pools, labeled 0."""
+def training_set(
+    describe: Callable[[int], Callable], cases: pd.DataFrame, samplers: dict, negatives: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each case gives its engaged item, labeled 1, and `negatives` items split across the pools, labeled 0.
+    `describe` gives the features of candidates for a user, as `Features.for_user` does."""
     blocks, labels = [], []
     per_pool = negatives // len(samplers)
     for user, group in cases.groupby("user", sort=False):
-        score = features.for_user(user)
+        score = describe(user)
         for case in group.itertuples():
             drawn = [sampler.sample(user, case.item, case.t, per_pool) for sampler in samplers.values()]
             drawn = [d for d in drawn if d is not None]
