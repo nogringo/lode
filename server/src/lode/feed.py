@@ -89,9 +89,9 @@ class Feed:
         return self.features.signals.train_engagements[user] == 0 and len(self.ds.followed_by(user)) == 0
 
 
-def build(dsn: str, content_kinds: list[int], settings: Settings, embeddings: bool = True) -> Feed:
-    """Reads and embeds the content collected since the last build, loads the database, trains the trees on the
-    last `fit_days` and indexes the candidates. Without `embeddings`, nothing compares what texts say."""
+def build(dsn: str, content_kinds: list[int], settings: Settings, embeddings: bool = False) -> Feed:
+    """Reads the content collected since the last build, embeds it with `embeddings`, loads the database, trains
+    the trees on the last `fit_days` and indexes the candidates."""
     started = time.monotonic()
     recent = int((settings.fit_days + settings.window_days) * DAY)
     texts.run(dsn, content_kinds)
