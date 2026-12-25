@@ -24,7 +24,7 @@ def main() -> None:
     commands.add_parser("texts", help="read the language, look-alike letters and link of content not read yet")
 
     embed_cmd = commands.add_parser("embed", help="embed the text of content that has no embedding yet")
-    embed_cmd.add_argument("--batch-size", type=int, default=256, help="texts per model call")
+    embed_cmd.add_argument("--batch-size", type=int, default=embed.BATCH_SIZE, help="texts per model call")
     embed_cmd.add_argument("--limit", type=int, help="stop after this many items per phase")
     embed_cmd.add_argument("--engaged-only", action="store_true", help="only items someone engaged with")
 
@@ -37,6 +37,7 @@ def main() -> None:
     serve_cmd.add_argument("--host", default="127.0.0.1")
     serve_cmd.add_argument("--port", type=int, default=8000)
     serve_cmd.add_argument("--refresh-minutes", type=float, default=15, help="how often to rebuild the snapshot")
+    serve_cmd.add_argument("--no-embeddings", action="store_true", help="rank without comparing texts, to save memory")
 
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -127,7 +128,7 @@ def _serve(args: argparse.Namespace) -> None:
 
     pool = ConnectionPool(config.DATABASE_URL, min_size=1, max_size=10, kwargs={"autocommit": True})
     app = server.create_app(
-        lambda: feed.build(config.DATABASE_URL, config.CONTENT_KINDS, Settings()),
+        lambda: feed.build(config.DATABASE_URL, config.CONTENT_KINDS, Settings(), embeddings=not args.no_embeddings),
         server.Store(pool),
         config.PUBLIC_URL,
         args.refresh_minutes * 60,

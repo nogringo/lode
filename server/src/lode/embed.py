@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+from functools import cache
 
 import numpy as np
 import psycopg
@@ -9,6 +10,7 @@ from pgvector.psycopg import register_vector
 
 from .config import EMBEDDING_DIMENSIONS
 from .dataset import POSITIVE
+from .db import ONE_PASS_AT_A_TIME
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +19,7 @@ MODEL = "intfloat/multilingual-e5-small"
 PROMPT = "query: "
 MAX_TOKENS = 128
 MAX_CHARS = 1000
+BATCH_SIZE = 256
 CHUNK = 8192
 
 SCHEMA = f"""
@@ -43,6 +46,8 @@ ENGAGED = """
   )
 """
 
+RECENT = "\n  AND e.created_at > now() - make_interval(secs => %(recent)s)\n"
+
 _URL = re.compile(r"https?://([^/\s]+)\S*")
 _NOSTR_REFERENCE = re.compile(r"(nostr:)?(npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{6,}")
 _SPACES = re.compile(r"\s+")
@@ -58,6 +63,18 @@ def embedding_text(content: str, tags: list) -> str:
 
 
 def run(dsn: str, content_kinds: list[int], batch_size: int, limit: int | None, engaged_only: bool) -> None:
+    phases = [("engaged", ENGAGED), ("other", "")][: 1 if engaged_only else 2]
+    _run(dsn, {"content_kinds": content_kinds, "positive": POSITIVE}, phases, batch_size, limit)
+
+
+def catch_up(dsn: str, content_kinds: list[int], recent_seconds: int) -> None:
+    """Embeds what a feed needs and has no vector yet: recent items, the candidates, and engaged ones, the tastes."""
+    params = {"content_kinds": content_kinds, "positive": POSITIVE, "recent": recent_seconds}
+    _run(dsn, params, [("recent", RECENT), ("engaged", ENGAGED)], BATCH_SIZE, None)
+
+
+@cache
+def _model():
     from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer(MODEL)
@@ -66,27 +83,34 @@ def run(dsn: str, content_kinds: list[int], batch_size: int, limit: int | None, 
         # On MPS, half precision ran 2.5x faster and matched fp32 to a cosine of 0.9997.
         model.half()
     log.info("model %s on %s", MODEL, model.device)
-    params = {"content_kinds": content_kinds, "positive": POSITIVE}
+    return model
 
+
+def _run(dsn: str, params: dict, phases: list[tuple[str, str]], batch_size: int, limit: int | None) -> None:
     with psycopg.connect(dsn, autocommit=True) as writer:
+        writer.execute(ONE_PASS_AT_A_TIME, ["lode embed"])
         writer.execute(SCHEMA)
         register_vector(writer)
-        for name, condition in [("engaged", ENGAGED), ("other", "")][: 1 if engaged_only else 2]:
-            log.info("embedding %s items", name)
-            _embed(model, dsn, writer, PENDING + condition, params, batch_size, limit)
+        for name, condition in phases:
+            _embed(name, dsn, writer, PENDING + condition, params, batch_size, limit)
 
 
-def _embed(model, dsn: str, writer: psycopg.Connection, pending: str, params: dict, batch_size: int, limit: int | None):
+def _embed(name: str, dsn: str, writer: psycopg.Connection, pending: str, params: dict, batch_size: int, limit: int | None):
     with psycopg.connect(dsn) as reader:
         total = reader.execute(f"SELECT count(*) {pending}", params).fetchone()[0]
         total = min(total, limit) if limit else total
-        log.info("%d items to embed", total)
+        log.info("%d %s items to embed", total, name)
+        if not total:
+            return
+        model = _model()
         done, started = 0, time.monotonic()
         with reader.cursor(name="pending") as cur:
             cur.execute(f"SELECT e.id, e.content, e.tags {pending}", params)
             while done < total and (rows := cur.fetchmany(min(CHUNK, total - done))):
                 texts = [embedding_text(content, tags) for _, content, tags in rows]
-                vectors = model.encode(texts, prompt=PROMPT, batch_size=batch_size, normalize_embeddings=True)
+                vectors = model.encode(
+                    texts, prompt=PROMPT, batch_size=batch_size, normalize_embeddings=True, show_progress_bar=False
+                )
                 _store(writer, [row[0] for row in rows], vectors)
                 done += len(rows)
                 rate = done / (time.monotonic() - started)

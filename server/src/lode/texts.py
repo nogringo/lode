@@ -6,11 +6,14 @@ from functools import cache
 
 import psycopg
 
+from .db import ONE_PASS_AT_A_TIME
+
 log = logging.getLogger(__name__)
 
 UNDETERMINED = "und"
 MIN_SCORE = 0.5
 CHUNK = 20000
+MAX_DETECTED = 500
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS texts (
@@ -70,8 +73,8 @@ def language_text(content: str, tags: list) -> str:
 def _detector():
     from fast_langdetect import LangDetectConfig, LangDetector
 
-    # The default reads 80 characters and logs every text it cuts.
-    return LangDetector(LangDetectConfig(max_input_length=500, model="lite"))
+    # The default reads 80 characters.
+    return LangDetector(LangDetectConfig(max_input_length=MAX_DETECTED, model="lite"))
 
 
 def detect(text: str) -> str:
@@ -82,7 +85,8 @@ def detect(text: str) -> str:
         return "ko"
     if not text:
         return UNDETERMINED
-    best = _detector().detect(text, model="lite")[0]
+    # Cut here, since the detector logs every text it has to cut.
+    best = _detector().detect(text[:MAX_DETECTED], model="lite")[0]
     return best["lang"] if best["score"] >= MIN_SCORE else UNDETERMINED
 
 
@@ -136,6 +140,7 @@ def link_domain(content: str) -> str | None:
 def run(dsn: str, content_kinds: list[int]) -> None:
     params = {"content_kinds": content_kinds}
     with psycopg.connect(dsn, autocommit=True) as writer, psycopg.connect(dsn) as reader:
+        writer.execute(ONE_PASS_AT_A_TIME, ["lode texts"])
         writer.execute(SCHEMA)
         total = reader.execute(f"SELECT count(*) {PENDING}", params).fetchone()[0]
         log.info("%d items to read", total)

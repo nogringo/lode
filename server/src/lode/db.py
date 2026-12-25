@@ -75,6 +75,9 @@ VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING
 """
 
+# Held until the connection closes, so that a pass run by hand waits for the feed server's, and the other way round.
+ONE_PASS_AT_A_TIME = "SELECT pg_advisory_lock(hashtext(%s))"
+
 INSERT_SEEN = "INSERT INTO seen (event_id, relay) VALUES (%s, %s) ON CONFLICT DO NOTHING"
 
 
