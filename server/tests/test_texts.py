@@ -25,6 +25,19 @@ def test_kana_and_hangul_decide_mixed_texts():
     assert detect("오늘 release notes 읽었어") == "ko"
 
 
+def test_chinese_characters_are_never_a_european_language():
+    assert detect("就祝老中圣诞大吉吧😇") == "zh"
+    assert detect("东京都涩谷区今天下雨了") == "zh"
+
+
+def test_japanese_without_kana_stays_japanese():
+    assert detect("東京都渋谷区神宮前") == "ja"
+
+
+def test_a_few_chinese_characters_leave_the_language_alone():
+    assert detect("Bonjour à tous, quelqu'un sait ce que veut dire 圣诞 ?") == "fr"
+
+
 def test_too_little_text_is_undetermined():
     assert detect("") == UNDETERMINED
     assert detect("gm") == UNDETERMINED

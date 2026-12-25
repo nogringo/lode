@@ -58,6 +58,8 @@ _DIGIT = re.compile(r"[0-9]")
 # fastText reads a Japanese sentence holding a few English words as English; kana and hangul settle it.
 _KANA = re.compile(r"[぀-ヿ]")
 _HANGUL = re.compile(r"[가-힯]")
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_LETTER = re.compile(r"[^\W\d_]")
 
 
 def language_text(content: str, tags: list) -> str:
@@ -87,7 +89,16 @@ def detect(text: str) -> str:
         return UNDETERMINED
     # Cut here, since the detector logs every text it has to cut.
     best = _detector().detect(text[:MAX_DETECTED], model="lite")[0]
-    return best["lang"] if best["score"] >= MIN_SCORE else UNDETERMINED
+    if best["score"] < MIN_SCORE:
+        return UNDETERMINED
+    # fastText reads some Chinese as French or German, but knows Japanese written without kana.
+    if best["lang"] not in ("ja", "ko") and _is_mostly_han(text):
+        return "zh"
+    return best["lang"]
+
+
+def _is_mostly_han(text: str) -> bool:
+    return 2 * len(_HAN.findall(text)) > len(_LETTER.findall(text))
 
 
 def has_lookalikes(text: str) -> bool:
