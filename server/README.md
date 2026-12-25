@@ -1,6 +1,6 @@
 # Lode server
 
-Collects content and interactions from Nostr relays into Postgres, measures what the data looks like, and scores rankers offline before any app exists. See [docs/cold-start.md](../docs/cold-start.md) for the ranking design.
+Collects what people who take part in Nostr in good faith publish into Postgres, measures what the data looks like, and scores rankers offline before any app exists. See [docs/cold-start.md](../docs/cold-start.md) for the ranking design.
 
 ## Run
 
@@ -8,7 +8,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```sh
 docker compose up -d          # Postgres 18 with pgvector, on localhost:5432
-uv run lode ingest --days 30  # live, plus a backfill of the last 30 days; Ctrl+C to stop
+uv run lode ingest --days 30  # the last 30 days, then what is new every 10 minutes; Ctrl+C to stop
 uv run lode lists             # latest profile and lists of everyone who engaged, however old
 uv run lode stats             # what the collected data looks like
 uv run lode embed             # text embeddings of content, engaged items first
@@ -20,6 +20,12 @@ uv run pytest
 ```
 
 `DATABASE_URL` overrides the default connection string. Relays and kinds live in [src/lode/config.py](src/lode/config.py); `--relay URL` (repeatable) replaces the relay list for one run.
+
+## Who it reads
+
+Lode does not read all of Nostr. It asks relays for what 83,674 keys publish (2026-12-25): the 18,949 of [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), reviewed one by one, and the 64,725 of its [halo](https://github.com/nogringo/agate), that at least two of them follow. Content, reactions, follows and reports from anyone else are never stored, and a zap counts only when its sender is one of them. `LODE_ALLOWLIST_URL` and `LODE_HALO_URL` point to other lists. Both are read when `lode ingest` starts, so restart it to pick up their changes.
+
+Each relay is read in sweeps, one every 10 minutes, with 500 keys per request. A sweep looks back one hour before the last one, for events that reach a relay late.
 
 ## What it stores
 

@@ -6,6 +6,7 @@ from collections import Counter, deque
 from datetime import UTC, datetime
 
 from . import db
+from .interactions import extract
 from .nostr import is_hex64, is_valid
 from .relay import Relay
 
@@ -15,6 +16,9 @@ BATCH_SIZE = 1000
 QUEUE_SIZE = 50_000
 RECENT_IDS = 500_000
 REPORT_EVERY = 30
+# Some relays stop answering above this.
+AUTHORS_PER_REQUEST = 500
+ZAP = 9735
 
 
 class RecentIds:
@@ -57,9 +61,23 @@ class DailyCap:
         return True
 
 
+def filters(people: frozenset[str], kinds: list[int]) -> list[dict]:
+    """What the people published, and the zaps they received: a zap receipt is signed by a wallet, not by its sender."""
+    keys = sorted(people)
+    chunks = [keys[i : i + AUTHORS_PER_REQUEST] for i in range(0, len(keys), AUTHORS_PER_REQUEST)]
+    return [{"authors": c, "kinds": kinds} for c in chunks] + [{"#p": c, "kinds": [ZAP]} for c in chunks]
+
+
+def is_from(event: dict, people: frozenset[str]) -> bool:
+    if event["kind"] == ZAP:
+        return any(i.actor in people for i in extract(event))
+    return event["pubkey"] in people
+
+
 async def run(
     dsn: str,
     relay_urls: list[str],
+    people: frozenset[str],
     kinds: list[int],
     days: float,
     capped_kinds: list[int],
@@ -84,6 +102,8 @@ async def run(
             await queue.put(db.Received(event_id, relay))
         elif not is_valid(event):
             counts["invalid"] += 1
+        elif not is_from(event, people):
+            counts["stranger"] += 1
         elif not cap.allow(event):
             capped.add(event_id)
             counts["capped"] += 1
@@ -92,7 +112,8 @@ async def run(
             counts["new"] += 1
             await queue.put(db.Received(event_id, relay, event))
 
-    relays = [Relay(url, kinds, start, horizon, on_event) for url in relay_urls]
+    wanted = filters(people, kinds)
+    relays = [Relay(url, wanted, horizon, on_event) for url in relay_urls]
     log.info("reading %d relays, backfilling to %s", len(relays), _time(horizon))
     conn = await db.connect(dsn)
     async with conn:
@@ -117,13 +138,14 @@ async def _report(relays: list[Relay], queue: asyncio.Queue, counts: Counter) ->
         pending = [r for r in relays if not r.backfill_done]
         backfill = "done"
         if pending:
-            slowest = max(pending, key=lambda r: r.until)
-            backfill = f"{len(pending)} relays left, slowest {slowest.url} at {_time(slowest.until)}"
+            slowest = max(pending, key=lambda r: len(r.pages))
+            backfill = f"{len(pending)} relays left, slowest {slowest.url} with {len(slowest.pages)} requests to go"
         log.info(
-            "new %d, duplicate %d, capped %d, invalid %d, queued %d; backfill %s",
+            "new %d, duplicate %d, capped %d, stranger %d, invalid %d, queued %d; backfill %s",
             counts["new"],
             counts["duplicate"],
             counts["capped"],
+            counts["stranger"],
             counts["invalid"],
             queue.qsize(),
             backfill,

@@ -2,10 +2,11 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed
 
 log = logging.getLogger(__name__)
 
@@ -14,151 +15,135 @@ class _RelayLog(logging.LoggerAdapter):
     def process(self, msg, kwargs):
         return f"{self.extra['url']}: {msg}", kwargs
 
+
 PAGE_LIMIT = 500
 MIN_PAGE_LIMIT = 50
-PAGE_TIMEOUT = 30
+# No relay cuts a page shorter than this, so a page with fewer events is the last one.
+FULL_PAGE = 100
+REQUESTS_AT_ONCE = 8
+SILENCE = 30
+ATTEMPTS = 3
 RATE_LIMIT_PAUSE = 30
-RESUME_MARGIN = 300
-RETRY_DELAY = 300
+RETRY_DELAY, LONGEST_RETRY_DELAY = 5, 600
+SWEEP_EVERY = 600
+# Relays receive some events late, so each sweep looks back a little before the last one.
+OVERLAP = 3600
 
 OnEvent = Callable[[dict, str], Awaitable[None]]
 
 
-class Relay:
-    """One relay: a live subscription from `start`, and a backfill paging back to `horizon`."""
+@dataclass
+class Page:
+    """One request: the events of `filter` up to `until`, newest first."""
 
-    def __init__(self, url: str, kinds: list[int], start: int, horizon: int, on_event: OnEvent):
+    filter: dict
+    until: int
+    count: int = 0
+    oldest: int | None = None
+    attempts: int = 0
+
+    def next(self, since: int, limit: int) -> "Page | None":
+        if self.oldest is None or self.oldest > self.until or self.count < min(FULL_PAGE, limit):
+            return None
+        # Moving to `oldest` refetches its second; stepping past it avoids looping on a full second.
+        until = self.oldest if self.oldest < self.until else self.until - 1
+        return Page(self.filter, until) if until > since else None
+
+
+class Relay:
+    """One relay, read in sweeps: each asks every filter for what came since the last, the first back to `horizon`."""
+
+    def __init__(self, url: str, filters: list[dict], horizon: int, on_event: OnEvent):
         self.url = url
-        self.kinds = kinds
+        self.filters = filters
         self.horizon = horizon
         self.on_event = on_event
         self.log = _RelayLog(log, {"url": url})
-        self.until = start
-        self.live_since = start
         self.limit = PAGE_LIMIT
         self.backfill_done = False
-        self._pages = 0
-        self._page_sub: str | None = None
-        self._page_started = 0.0
-        self._page_count = 0
-        self._page_oldest: int | None = None
-        self._backfill_resume_at: float | None = None
-        self._live_resume_at: float | None = None
+        self.pages: deque[Page] = deque()
+        self._requests = 0
 
     async def run(self) -> None:
+        since = self.horizon
         while True:
+            started = int(time.time())
+            await self._sweep(since, started)
+            if not self.backfill_done:
+                self.backfill_done = True
+                self.log.info("backfill done")
+            since = started - OVERLAP
+            await asyncio.sleep(max(0, started + SWEEP_EVERY - time.time()))
+
+    async def _sweep(self, since: int, until: int) -> None:
+        self.pages = deque(Page(f, until) for f in self.filters)
+        delay = RETRY_DELAY
+        while self.pages:
+            left = len(self.pages)
             try:
-                async for ws in connect(
+                async with connect(
                     self.url,
                     open_timeout=15,
                     max_size=2**24,
                     ping_interval=30,
                     ping_timeout=60,
                     logger=self.log,
-                ):
-                    try:
-                        await self._session(ws)
-                    except ConnectionClosed as e:
-                        self.log.info("disconnected (%s)", e)
-                    finally:
-                        self.live_since = int(time.time()) - RESUME_MARGIN
-                        self._page_sub = None
-                        self._backfill_resume_at = None
-                        self._live_resume_at = None
-            except Exception as e:  # connect() gives up on errors it deems fatal
-                self.log.warning("%r, retrying in %d s", e, RETRY_DELAY)
-                await asyncio.sleep(RETRY_DELAY)
+                ) as ws:
+                    await self.read(ws, since)
+            except Exception as e:
+                delay = RETRY_DELAY if len(self.pages) < left else min(2 * delay, LONGEST_RETRY_DELAY)
+                self.log.warning("%r, %d requests left, retrying in %d s", e, len(self.pages), delay)
+                await asyncio.sleep(delay)
 
-    async def _session(self, ws: ClientConnection) -> None:
-        await self._subscribe_live(ws)
-        if not self.backfill_done:
-            await self._request_page(ws)
-        while True:
-            try:
-                raw = await asyncio.wait_for(ws.recv(), 5)
-            except TimeoutError:
-                raw = None
-            if raw is not None:
-                await self._handle(ws, raw)
-            now = time.monotonic()
-            if self._page_sub and now - self._page_started > PAGE_TIMEOUT:
-                self.log.warning("backfill page timed out")
-                await self._finish_page(ws)
-            if self._backfill_resume_at and now >= self._backfill_resume_at:
-                self._backfill_resume_at = None
-                await self._request_page(ws)
-            if self._live_resume_at and now >= self._live_resume_at:
-                self._live_resume_at = None
-                self.live_since = int(time.time()) - RESUME_MARGIN
-                await self._subscribe_live(ws)
+    async def read(self, ws: ClientConnection, since: int) -> None:
+        """Asks for every page, a few at once. When the connection drops, the unanswered ones go back in line."""
+        asked: dict[str, Page] = {}
+        try:
+            while self.pages or asked:
+                while self.pages and len(asked) < REQUESTS_AT_ONCE:
+                    self._requests += 1
+                    sub, page = f"lode-{self._requests}", self.pages.popleft()
+                    asked[sub] = page
+                    query = {**page.filter, "since": since, "until": page.until, "limit": self.limit}
+                    await self._send(ws, ["REQ", sub, query])
+                await self._handle(ws, await asyncio.wait_for(ws.recv(), SILENCE), asked, since)
+        finally:
+            for page in asked.values():
+                if page.attempts + 1 < ATTEMPTS:
+                    self.pages.append(Page(page.filter, page.until, attempts=page.attempts + 1))
+                else:
+                    self.log.warning("gave up on a request after %d attempts", ATTEMPTS)
 
-    async def _subscribe_live(self, ws: ClientConnection) -> None:
-        await self._send(ws, ["REQ", "live", {"kinds": self.kinds, "since": self.live_since}])
-
-    async def _handle(self, ws: ClientConnection, raw: str | bytes) -> None:
+    async def _handle(self, ws: ClientConnection, raw: str | bytes, asked: dict[str, Page], since: int) -> None:
         try:
             msg = json.loads(raw)
         except ValueError:
             return
-        if not isinstance(msg, list):
-            return
         match msg:
-            case ["EVENT", sub, dict() as event, *_]:
-                if sub == self._page_sub:
-                    self._page_count += 1
-                    ts = event.get("created_at")
-                    if type(ts) is int and (self._page_oldest is None or ts < self._page_oldest):
-                        self._page_oldest = ts
+            case ["EVENT", str() as sub, dict() as event, *_] if sub in asked:
+                page, ts = asked[sub], event.get("created_at")
+                page.count += 1
+                if type(ts) is int and (page.oldest is None or ts < page.oldest):
+                    page.oldest = ts
                 await self.on_event(event, self.url)
-            case ["EOSE", sub, *_] if sub == self._page_sub:
-                await self._finish_page(ws)
-            case ["CLOSED", sub, *rest] if sub == self._page_sub:
-                await self._page_closed(ws, str(rest[0]) if rest else "")
-            case ["CLOSED", "live", *rest]:
-                reason = str(rest[0]) if rest else ""
-                if "rate-limited" in reason:
-                    self._live_resume_at = time.monotonic() + RATE_LIMIT_PAUSE
-                else:
-                    self.log.warning("live subscription closed: %s", reason)
+            case ["EOSE", str() as sub, *_] if sub in asked:
+                page = asked.pop(sub)
+                await self._send(ws, ["CLOSE", sub])
+                if following := page.next(since, self.limit):
+                    self.pages.appendleft(following)
+            case ["CLOSED", str() as sub, *rest] if sub in asked:
+                await self._refused(asked.pop(sub), str(rest[0]) if rest else "")
 
-    async def _request_page(self, ws: ClientConnection) -> None:
-        self._pages += 1
-        self._page_sub = f"backfill-{self._pages}"
-        self._page_count = 0
-        self._page_oldest = None
-        self._page_started = time.monotonic()
-        query = {"kinds": self.kinds, "since": self.horizon, "until": self.until, "limit": self.limit}
-        await self._send(ws, ["REQ", self._page_sub, query])
-
-    async def _finish_page(self, ws: ClientConnection) -> None:
-        sub, count, oldest = self._page_sub, self._page_count, self._page_oldest
-        self._page_sub = None
-        await self._send(ws, ["CLOSE", sub])
-        if count == 0 or oldest is None:
-            self._end_backfill("done")
-        elif oldest > self.until:
-            self._end_backfill("relay ignores `until`")
-        else:
-            # Moving to `oldest` refetches its second; stepping past it avoids looping on a full second.
-            self.until = oldest if oldest < self.until else self.until - 1
-            if self.until <= self.horizon:
-                self._end_backfill("done")
-            else:
-                await self._request_page(ws)
-
-    async def _page_closed(self, ws: ClientConnection, reason: str) -> None:
-        self._page_sub = None
+    async def _refused(self, page: Page, reason: str) -> None:
+        retry = Page(page.filter, page.until, attempts=page.attempts)
         if "rate-limited" in reason:
-            self._backfill_resume_at = time.monotonic() + RATE_LIMIT_PAUSE
+            self.pages.appendleft(retry)
+            await asyncio.sleep(RATE_LIMIT_PAUSE)
         elif "limit" in reason and self.limit > MIN_PAGE_LIMIT:
             self.limit //= 2
-            await self._request_page(ws)
+            self.pages.appendleft(retry)
         else:
-            self._end_backfill(f"refused: {reason}")
-
-    def _end_backfill(self, why: str) -> None:
-        self.backfill_done = True
-        self.log.info("backfill %s", why)
+            self.log.warning("request refused: %s", reason)
 
     @staticmethod
     async def _send(ws: ClientConnection, message: list) -> None:
